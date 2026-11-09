@@ -14,7 +14,7 @@ The previous baseline, `c7942d0ed7` (nightly `build00034`), is a direct ancestor
 
 `build-vaio-p-iso.sh` fetches the current `main` head from RenkuOS/Source on each run, so the patch is checked against the newest upstream source available then. Set `RENKU_REF` to a commit or branch to reproduce a particular build. The patch was refreshed and verified against `8484655099aae479b59590d098dfcbf6fdc4d908` (the upstream HEAD observed on 2026-11-06).
 
-The refreshed patch keeps VAIO-specific fixes and drops changes already incorporated upstream, including the 32-bit EHCI descriptor alignment correction. Upstream commit `6ca7892827` enables drawing the generated splash header in non-official builds. Its default logo pixels are empty, so the refreshed VAIO patch replaces them with the RenkuOS wordmark. The standalone patch is in [`renkuos-logopatch`](../renkuos-logopatch/README.md).
+The refreshed patch keeps VAIO-specific fixes and drops changes already incorporated upstream, including the 32-bit EHCI descriptor alignment correction. Upstream commit `6ca7892827` enables drawing the generated splash header in non-official builds. Its default logo pixels are empty, so the refreshed VAIO patch replaces them with the RenkuOS wordmark. The standalone patch is in [`renkuos-logopatch`](../renkuos-logopatch/README.md). RenkuOS `65b532e259` also replaced the stage icons: the "off" row became the letters R-E-N-K-U-O-S and the "on" row the colour icons, so each icon turned into a letter as boot progressed. The VAIO patch restores Haiku's icon strip and 8-bit palette from `images-sans-tm.h` (grey icons that light up in colour) and regenerates the 8-bit RenkuOS logo against that palette; the logo above the icons is unchanged.
 
 ### 32-bit, although the RenkuOS nightly is x86_64 only
 
@@ -148,6 +148,21 @@ The diff no longer reverts upstream's boot loader timing work (`a89c12444a`, `30
 - **cpufreq (intel_est, new)** — `power/cpufreq/intel_est/`: a new MIT-licensed EST (Enhanced SpeedStep) driver. The in-tree `intel_pstates` only handles HWP (Skylake+), so this first-generation Atom (Bonnell) advertises `IA32_FEATURE_EST` in CPUID but gets rejected by it and runs pinned at one frequency forever. `intel_est` reads the P-state table from ACPI `_PSS`/`_PCT` instead. Two things made this actually work on this unit: (1) `_PSS`/`_PCT` don't exist in the static DSDT at all — like `_CST` above, the BIOS injects them via an AML `Load()` of an OEM SSDT that's only triggered as a side effect of evaluating `_OSC`, so `intel_est` now evaluates `_OSC` (falling back to the deprecated `_PDC`) on the ACPI processor node before ever checking `_PSS`/`_PCT`. (2) `_PCT`'s control register address space varies *across boots* on this unit — sometimes `FixedHW` (write `IA32_PERF_CTL`, MSR 0x199, directly), sometimes `SystemMemory` (a chipset MMIO register instead — no MSR write at all); the driver now supports both, mapping the physical register with `map_physical_memory()` when it's the latter. Also unconditionally sets `IA32_MISC_ENABLE` bit 16 (the EST enable gate) before ever writing a P-state, since firmware doesn't reliably do it on every boot path.
 - **Installer** — `WorkerThread.cpp`/`.h`: actually marks the target partition active and writes MBR boot code after install, so a fresh install is bootable without a manual `writembr` step. The disk device manager won't commit a partition-table change (including the active flag) against a live, mounted partition, so this unmounts the target first -- nothing after this point in the install still needs it mounted. The MBR is only overwritten if marking the partition active actually succeeded; a fresh install with no active partition and generic MBR code is completely unbootable (no boot loader ever runs, not even to show the boot options menu), so on failure this leaves whatever boot setup was already on the disk alone instead of risking that. Both steps `sync()` afterwards, since the MBR write goes through an external `writembr` process that bypasses the disk device manager entirely.
 - **launch_daemon** — `Job.cpp`: retries launching a signature-based app for a while instead of failing immediately if `launch_daemon` hasn't seen it registered yet (matters on slow storage).
+
+### Wireless waited 30 seconds for a join that never started (2026-11-07)
+
+`AutoconfigLooper.cpp`, `NetServer.cpp`, `NetServer.h`: on the boot of
+2026-11-07 15:39 the first scan finished 2 s after the interface came up and
+did not yet list the home network, so the auto join found nothing in range and
+sent no join request. AutoconfigLooper had already marked a join in progress
+and ignored the next fourteen scans for its 30-second grace period; the network
+was joined, at once, by the retry at 15:39:52. NetServer now replies to
+`kMsgAutoJoinNetwork` with `kMsgAutoJoinNetworkResult` carrying the
+`_AutoJoinNetwork()` status, and when no join went out the looper clears its
+in-progress flag, so the next completed scan tries again. The backoff is left
+alone, because no join failed. Installed on the machine as
+`/boot/home/dragtest/net_server` (previous binary kept as
+`net_server.bak-autojoin`); not yet measured across a reboot.
 
 ### socket(SOCK_NONBLOCK) left the socket blocking (2026-09-30)
 

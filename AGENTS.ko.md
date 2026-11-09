@@ -14,7 +14,7 @@ English version: [`AGENTS.md`](AGENTS.md).
 
 `build-vaio-p-iso.sh`는 매 실행 때 RenkuOS/Source의 최신 `main` 브랜치를 가져옵니다. 특정 빌드를 재현하려면 `RENKU_REF`에 커밋이나 브랜치를 지정하면 됩니다. 패치는 2026-11-06 당시 upstream HEAD인 `8484655099aae479b59590d098dfcbf6fdc4d908`를 기준으로 다시 만들고 적용을 확인했습니다.
 
-새 패치에는 VAIO 전용 수정만 남기고 upstream에 이미 들어간 변경은 제외했습니다. 32비트 EHCI 디스크립터 정렬 수정이 그 예입니다. upstream 커밋 `6ca7892827`은 비공식 빌드에서도 생성된 스플래시 헤더를 그리게 합니다. 기본 로고 픽셀은 비어 있으므로 VAIO 패치가 이를 RenkuOS 워드마크로 바꿉니다. 단독 패치는 [`renkuos-logopatch`](../renkuos-logopatch/README.md)에 있습니다.
+새 패치에는 VAIO 전용 수정만 남기고 upstream에 이미 들어간 변경은 제외했습니다. 32비트 EHCI 디스크립터 정렬 수정이 그 예입니다. upstream 커밋 `6ca7892827`은 비공식 빌드에서도 생성된 스플래시 헤더를 그리게 합니다. 기본 로고 픽셀은 비어 있으므로 VAIO 패치가 이를 RenkuOS 워드마크로 바꿉니다. 단독 패치는 [`renkuos-logopatch`](../renkuos-logopatch/README.md)에 있습니다. RenkuOS `65b532e259`는 단계 아이콘도 바꿔서, 꺼진 줄은 R-E-N-K-U-O-S 글자, 켜진 줄은 컬러 아이콘이 되어 부팅이 진행될수록 아이콘이 글자로 바뀌었습니다. VAIO 패치는 `images-sans-tm.h`의 Haiku 아이콘 스트립과 8비트 팔레트(흑백 아이콘이 컬러로 켜짐)를 되살리고, 8비트 RenkuOS 로고는 그 팔레트로 다시 생성합니다. 아이콘 위 로고는 그대로입니다.
 
 ### RenkuOS nightly는 x86_64 전용인데 32비트로 빌드하는 이유
 
@@ -145,6 +145,10 @@ haiku.git 기준일 때도 세 건이 같은 식으로 빠졌습니다:
 - **cpufreq (intel_est, 신규)** — `power/cpufreq/intel_est/`: 신규 MIT 라이선스 EST(Enhanced SpeedStep) 드라이버입니다. 기존 `intel_pstates`는 HWP(Skylake 이후)만 지원해서, 이 1세대 Atom(Bonnell)은 CPUID에 `IA32_FEATURE_EST`를 광고하고도 거부당해 항상 단일 주파수에 고정되어 있었습니다. `intel_est`는 대신 ACPI `_PSS`/`_PCT`에서 P-state 테이블을 읽습니다. 이 기기에서 실제로 동작하게 만든 핵심 2가지: (1) `_PSS`/`_PCT`가 정적 DSDT에 아예 없습니다 — 위의 `_CST`처럼, BIOS가 `_OSC` 평가의 부수효과로만 트리거되는 AML `Load()`로 OEM SSDT를 주입하므로, `intel_est`도 `_PSS`/`_PCT`를 확인하기 전에 ACPI processor 노드에서 `_OSC`(실패 시 폐기된 `_PDC`로 폴백)를 먼저 평가합니다. (2) `_PCT`의 control register 주소 공간이 이 기기에서는 **부팅마다 달라집니다** — 어떤 때는 `FixedHW`(MSR인 `IA32_PERF_CTL`, 0x199에 직접 씀), 어떤 때는 `SystemMemory`(MSR이 아니라 칩셋 MMIO 레지스터)입니다. 드라이버가 이제 둘 다 지원하며, 후자인 경우 `map_physical_memory()`로 물리 레지스터를 매핑합니다. P-state를 쓰기 전에 `IA32_MISC_ENABLE`의 bit 16(EST 활성화 게이트)도 무조건 확인/설정합니다 — 펌웨어가 모든 부팅 경로에서 이걸 항상 켜두는 건 아니기 때문입니다.
 - **설치기** — `WorkerThread.cpp`/`.h`: 설치 후 대상 파티션을 실제로 active로 표시하고 MBR 부트코드를 기록해서, 수동으로 `writembr`를 하지 않아도 설치 직후 바로 부팅 가능하게 함. 디스크 디바이스 매니저는 마운트된 상태의 파티션에는 파티션 테이블 변경(active 플래그 포함)을 커밋해주지 않으므로, 이 시점부터는 더 이상 마운트가 필요 없다는 걸 확인하고 대상을 먼저 마운트 해제합니다. active 표시가 실제로 성공했을 때만 MBR을 덮어씁니다 — active 파티션이 하나도 없는 상태에서 범용 MBR 코드만 새로 쓰면 디스크가 완전히 부팅 불가능해지므로(부트로더가 전혀 실행되지 않아 부팅 옵션 메뉴조차 뜨지 않음), 실패 시에는 디스크에 원래 있던 부팅 설정을 그대로 두고 건드리지 않습니다. 두 단계 모두 이후 `sync()`를 호출합니다(MBR 쓰기는 디스크 디바이스 매니저를 완전히 우회하는 외부 `writembr` 프로세스로 이루어지기 때문).
 - **launch_daemon** — `Job.cpp`: `launch_daemon`이 아직 앱을 등록하지 못한 시점이면 즉시 실패하지 않고 한동안 재시도(느린 저장장치에서 중요).
+
+### 시작되지도 않은 무선 접속을 30초 기다리던 문제 (2026-11-07)
+
+`AutoconfigLooper.cpp`, `NetServer.cpp`, `NetServer.h`: 2026-11-07 15:39 부팅에서 첫 스캔이 인터페이스가 올라온 지 2초 만에 끝났고 집 네트워크가 아직 목록에 없어서, 자동 접속은 범위 안의 네트워크를 찾지 못해 접속 요청을 보내지 않았습니다. 그런데 AutoconfigLooper는 이미 접속 중으로 표시해 두고 30초 유예 동안 다음 스캔 14번을 무시했고, 15:39:52의 재시도에서야 바로 접속됐습니다. 이제 NetServer가 `kMsgAutoJoinNetwork`에 `_AutoJoinNetwork()` 결과를 담은 `kMsgAutoJoinNetworkResult`로 회신하고, 접속 요청이 나가지 않았으면 looper가 접속 중 표시를 지워 다음 스캔 완료 때 다시 시도합니다. 실패한 접속이 없으므로 backoff는 건드리지 않습니다. 기기에는 `/boot/home/dragtest/net_server`로 설치했고(이전 바이너리는 `net_server.bak-autojoin`), 재부팅 측정은 아직입니다.
 
 ### socket(SOCK_NONBLOCK) 이 소켓을 차단 모드로 남겼다 (2026-09-30)
 
