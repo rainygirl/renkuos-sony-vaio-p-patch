@@ -1889,3 +1889,50 @@ A third of the throughput for no measurable change, so it was reverted. Note tha
 The second is emulation, not the script: Rosetta drops `cc1` with a SIGSEGV under parallel load. Two cross-tools builds died in `binutils/libiberty` this way (`lbasename.c` at -j4, `safe-ctype.c` at -j3) on files that then compiled five times out of five by hand, and a third run logged 19 such deaths in an hour before losing `collect2` the same way. `CC_RETRY=1` (default from the macOS wrapper) installs a `gcc`/`g++`/`cc` wrapper that retries signal deaths and ICEs three times and passes real compile errors straight through. The same build on a 14-core, 36 GB Docker VM logged zero retries, so the trigger is at least partly the 4-core, 6 GB one -- do not read the wrapper as a diagnosis.
 
 That wrapper covered the *host* compiler only, and the cross-compilers are emulated just the same. Rebuilding the image on 2026-10-06 lost one object per run to `i586-pc-haiku-gcc: internal compiler error: Segmentation fault signal terminated program cc1plus`, on a different file every time -- fifteen consecutive restarts, each making progress and none finishing, since jam re-runs only what failed. The script now also moves each `cross-tools-*/bin/*-gcc`/`-g++`/`-c++` aside and replaces it with the same `.cc-retry` wrapper (driver level, so `cc1plus`, `as` and `collect2` are all covered). The next run wrapped 6 drivers, retried 11 deaths, and every one of them succeeded on the first retry.
+
+## Y2038: 32-bit time_t read as unsigned (2026-11-09)
+
+On 32-bit x86 `time_t` is a signed 32-bit value that runs out on
+2038-01-19 03:14:07 UTC; after that it reads as December 1901. Measured on
+the 2026-11-06 image in QEMU with `-rtc base=2040-01-01T12:00:00`: the
+Deskbar clock showed 5:35 instead of 12:03 (2^32 seconds is 49710.27 days,
+which moves the time of day by 6 h 28 min), and the system misbehaves in
+ways that matter more than the clock: every absolute timed wait
+(`pthread_cond_timedwait`, `sem_timedwait`, mutex/rwlock timed locks,
+`clock_nanosleep(TIMER_ABSTIME)`, `timer_settime(TIMER_ABSTIME)`) and
+`clock_settime()` are refused with EINVAL because `timespec_to_bigtime()`
+rejects negative seconds, and file times written with `utimes()` go to disk
+as 1901 (BFS, FAT, NTFS widen `tv_sec` with sign extension).
+
+Widening `time_t` to 64 bits is not an option on x86_gcc2: it is in
+`struct stat`, `struct timeval` and the gcc2 C++ symbols of BeOS-compatible
+libraries, and every package in the x86_gcc2 repository was built against
+the 32-bit layout. The kernel itself is fine -- it keeps time as 64-bit
+`bigtime_t`, `real_time_clock()` is unsigned, the CMOS RTC converts through
+`uint32` and BFS stores 64-bit times.
+
+So the patch keeps the size and changes the reading: wherever a `time_t` is
+widened or converted, 32-bit x86 treats it as unsigned (`<time.h>`'s
+`__haiku_time_to_int64()`), which covers 1970 to 2106, the way QNX does.
+The cost is that times before 1970 cannot be represented on 32-bit.
+
+- libroot: `absolute_timespec_to_bigtime()` for absolute deadlines and clock
+  settings (relative timeouts still refuse negative values, so a computed
+  negative timeout is still EINVAL and not a 68-year wait); `stime()`,
+  `difftime()`, the musl `gmtime`/`mktime`/`timegm` fallbacks and the ICU
+  time conversion add-on.
+- Locale Kit: `BDateFormat`, `BTimeFormat`, `BDateTimeFormat`,
+  `BRelativeDateTimeFormat` (the Deskbar clock and Tracker's dates).
+- File systems: BFS `bfs_inode::ToInode()`, FAT `timespec2fattime()`, NTFS
+  `timespec2ntfs()`, packagefs's newest-file comparison and package file
+  times. ext2 already stores the bits unchanged.
+
+Verified in QEMU at 2040-01-01 12:00 UTC on the 2026-11-06 image with the
+rebuilt `haiku` and `haiku_x86` packages swapped in: `date` and the Deskbar
+clock read 2040-01-01 12:0x; a test program reports `time()`, `localtime`,
+`timegm` and `mktime` right after 2038, `difftime` right across it, the
+three absolute waits time out after about one second instead of failing at
+once, and a 2040-06-02 file time survives `utimes()` and `stat()` on both
+BFS and FAT. Not covered: programs that do their own signed arithmetic on
+`time_t` (they still see a negative number), sorting by date in Tracker,
+and the CMOS century past 2069.
