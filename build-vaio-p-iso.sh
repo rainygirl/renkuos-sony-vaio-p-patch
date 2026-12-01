@@ -185,8 +185,18 @@ fi
 
 log "Checking out RenkuOS/Source ref: $RENKU_REF"
 git -C "$SRC_DIR" fetch --tags origin
-git -C "$SRC_DIR" fetch origin "$RENKU_REF"
-TARGET_COMMIT="$(git -C "$SRC_DIR" rev-parse --verify FETCH_HEAD^{commit})"
+# A full clone already has the whole history, but GitHub refuses to serve an
+# arbitrary commit SHA (as opposed to a branch/tag name) over the smart HTTP
+# protocol even when asked for one it already holds. If the ref already
+# resolves locally (true for any SHA reachable from history already fetched,
+# e.g. by an earlier "main" fetch), skip the network fetch entirely; only
+# fall back to it for a ref that is genuinely not local yet.
+if git -C "$SRC_DIR" rev-parse --verify --quiet "$RENKU_REF^{commit}" >/dev/null; then
+	TARGET_COMMIT="$(git -C "$SRC_DIR" rev-parse --verify "$RENKU_REF^{commit}")"
+else
+	git -C "$SRC_DIR" fetch origin "$RENKU_REF"
+	TARGET_COMMIT="$(git -C "$SRC_DIR" rev-parse --verify FETCH_HEAD^{commit})"
+fi
 if [ "$(git -C "$SRC_DIR" rev-parse HEAD)" != "$TARGET_COMMIT" ]; then
 	# Upstream master moves, and this tree carries the previous run's patches.
 	# It is a work tree this script owns, so discard them before switching.
