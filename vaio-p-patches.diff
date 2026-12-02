@@ -1,3 +1,76 @@
+diff --git a/build/jam/ArchitectureRules b/build/jam/ArchitectureRules
+index 350a865376..e7ba0fdf7d 100644
+--- a/build/jam/ArchitectureRules
++++ b/build/jam/ArchitectureRules
+@@ -39,7 +39,49 @@ rule ArchitectureSetup architecture
+ 		case ppc : archFlags += -mcpu=440fp ;
+ 		case arm : archFlags += -march=armv7-a -mfloat-abi=hard ;
+ 		case arm64 : archFlags += -march=armv8-a+crc ;
+-		case x86 : archFlags += -march=pentium ;
++		case x86 :
++			# RenkuOS vaio-p: the plain "pentium" baseline here is a
++			# deliberately ancient common denominator (no SSE, no CMOV even)
++			# so x86_gcc2's gcc 2.95.3 -- which predates every x86 microarch
++			# name newer than that -- never chokes on an -march value it
++			# doesn't recognize. The *secondary* "x86" architecture's own
++			# compiler (gcc_x86, modern gcc13, used for the hybrid packages
++			# this port actually builds -- haiku_x86/haiku_x86_devel and
++			# webpositive_x86) has no such constraint and knows this
++			# hardware's real microarchitecture by name: the Atom Z520 in
++			# the Sony VAIO P this port targets is Bonnell. Tuning for it
++			# specifically (rather than inheriting the legacy baseline)
++			# both schedules for Bonnell's in-order, 2-issue pipeline and
++			# turns on everything it actually has -- MMX/SSE/SSE2/SSE3/
++			# SSSE3 -- for the compiler's own codegen and autovectorizer,
++			# not just the two hand-written SSE2 commpage routines
++			# (memcpy_sse2.S, memset_sse2.S) this port adds separately.
++			# x86_gcc2 itself is untouched, so the primary system image
++			# (haiku.hpkg, the kernel, everything else gcc2 builds) keeps
++			# exactly the conservative baseline it always had.
++			if $(HAIKU_CC_IS_LEGACY_GCC_$(architecture)) != 1 {
++				archFlags += -march=bonnell ;
++			} else {
++				# RenkuOS vaio-p: gcc 2.95.3 predates every named x86
++				# microarch newer than pentiumpro/i686 (it rejects
++				# "pentium2"/"pentium3"/"pentium-mmx" outright -- checked
++				# directly), so this can't name Bonnell the way the
++				# secondary compiler's branch above does. It can still move
++				# off the literal original-Pentium (1993) baseline though:
++				# pentiumpro adds CMOV/FCMOV, which the Atom Z520 this port
++				# targets has had since it shipped in 2008 (CMOV has been
++				# universal since the Pentium Pro, 1995) -- and avoiding a
++				# branch for simple conditionals matters more on an
++				# in-order core like Bonnell than most places, since a
++				# mispredict can't be hidden behind other work the way an
++				# out-of-order core would. The scheduling model this also
++				# switches on (tuned for P6's out-of-order pipeline) is a
++				# worse match for Bonnell than the instruction itself is a
++				# win, but this port targets exactly one piece of
++				# hardware, confirmed to have CMOV, so there's no
++				# compatibility reason to still exclude it.
++				archFlags += -march=pentiumpro ;
++			}
+ 		case riscv64 : archFlags += -march=rv64gc ;
+ 	}
+ 	if $(HAIKU_CC_IS_CLANG_$(architecture)) = 1 {
+@@ -440,8 +482,15 @@ rule KernelArchitectureSetup architecture
+ 
+ 		case x86 :
+ 			HAIKU_KERNEL_PIC_CCFLAGS = -fno-pic ;
+-			HAIKU_KERNEL_CCFLAGS += -march=pentium ;
+-			HAIKU_KERNEL_C++FLAGS += -march=pentium ;
++			# RenkuOS vaio-p: see the matching comment on the general
++			# archFlags switch above -- same reasoning, applied to the
++			# kernel proper (not the boot loader, which stays at the
++			# original "pentium" baseline: it runs before this image's
++			# own CPU assumptions have any chance to matter, and a wrong
++			# instruction there is a non-booting machine instead of a
++			# recoverable one).
++			HAIKU_KERNEL_CCFLAGS += -march=pentiumpro ;
++			HAIKU_KERNEL_C++FLAGS += -march=pentiumpro ;
+ 
+ 		case x86_64 :
+ 			# Kernel lives in the top 2GB of the address space, use kernel code
 diff --git a/build/jam/DefaultBuildProfiles b/build/jam/DefaultBuildProfiles
 index ea7e15d9e5..17b488c62f 100644
 --- a/build/jam/DefaultBuildProfiles
@@ -12042,6 +12115,71 @@ index b3beebdf04..0f8ac5d19f 100644
  	return B_OK;
  }
  
+diff --git a/src/kits/tracker/Utilities.cpp b/src/kits/tracker/Utilities.cpp
+index a360524070..0674b98314 100644
+--- a/src/kits/tracker/Utilities.cpp
++++ b/src/kits/tracker/Utilities.cpp
+@@ -53,6 +53,7 @@ All rights reserved.
+ #include <OS.h>
+ #include <PopUpMenu.h>
+ #include <Region.h>
++#include <ResourcesDefs.h>
+ #include <StorageDefs.h>
+ #include <TextView.h>
+ #include <Volume.h>
+@@ -1484,6 +1485,52 @@ GetAppIconFromAttr(BFile* file, BBitmap* icon, icon_size which)
+ 	// the resource fork is scanned to read the icons
+ 
+ //#ifdef B_APP_FILE_INFO_IS_FAST
++	// RenkuOS vaio-p: BAppFileInfo::SetTo() (called from this constructor)
++	// goes through BResources::SetTo() -> ResourceFile::SetTo(), whose own
++	// _InitFile() throws a BPrivate::Storage::Exception for the completely
++	// ordinary case of an executable file with no resource fork at all --
++	// any +x shell script, for instance. ResourceFile::SetTo() already
++	// wraps that call in a try/catch meant to turn it into a status_t, and
++	// a try/catch(...) added here around the BAppFileInfo construction
++	// did too -- neither stopped it: confirmed on real hardware, abort()
++	// firing from inside _InitFile() with both of those frames still on
++	// the stack, meaning the exception was in flight past two catches
++	// that should have stopped it. That is a gcc 2.95.3 code-generation
++	// problem with this throw site specifically, not a logic bug in
++	// either catch, so no amount of additional try/catch nesting here
++	// would be expected to fare any better.
++	//
++	// The fix instead keeps the throw from ever happening: peek at the
++	// same magic bytes _InitFile() itself switches on
++	// (ResourcesDefs.h's kX86ResourceFileMagic, plus the ELF magic -- PEF
++	// is PowerPC-only and unreachable on this x86 port) before ever
++	// constructing a BAppFileInfo, and skip straight to "no icon" for
++	// anything that will not match one of them, the same empty/generic
++	// result the catch above was meant to produce. Every caller up to
++	// here (IconCache::GetNodeIcon) already treats a non-B_OK result as
++	// "no app icon, fall back to the generic one" -- this is only ever
++	// reached for a node Tracker already knows is executable, not
++	// necessarily an app with resources, so that fallback is the everyday
++	// case, not an error path.
++	off_t fileSize = 0;
++	if (file->GetSize(&fileSize) != B_OK)
++		return B_ERROR;
++	if (fileSize > 0) {
++		// Anything under 4 bytes but non-empty is exactly the case
++		// _InitFile() throws on immediately (it cannot even read a magic
++		// number); bytesRead staying 0 below already routes that the same
++		// way as a magic mismatch, without a separate check.
++		char magic[4] = { 0, 0, 0, 0 };
++		ssize_t bytesRead = 0;
++		if (fileSize >= 4)
++			bytesRead = file->ReadAt(0, magic, 4);
++		bool looksLikeResourceFile = bytesRead == 4
++			&& (memcmp(magic, kX86ResourceFileMagic, 4) == 0
++				|| memcmp(magic, "\x7f" "ELF", 4) == 0);
++		if (!looksLikeResourceFile)
++			return B_ERROR;
++	}
++
+ 	BAppFileInfo appFileInfo(file);
+ 	return appFileInfo.GetIcon(icon, which);
+ //#else
 diff --git a/src/libs/compat/freebsd_wlan/net80211/ieee80211_ioctl.c b/src/libs/compat/freebsd_wlan/net80211/ieee80211_ioctl.c
 index 527fa1a1b6..1ebcc37035 100644
 --- a/src/libs/compat/freebsd_wlan/net80211/ieee80211_ioctl.c
@@ -14500,22 +14638,134 @@ index 0000000000..296bd7c00f
 +	ret
 +FUNCTION_END(x86_user_memcpy_sse2)
 +SYMBOL(x86_user_memcpy_sse2_end):
+diff --git a/src/system/kernel/arch/x86/32/memset_sse2.S b/src/system/kernel/arch/x86/32/memset_sse2.S
+new file mode 100644
+index 0000000000..8bc1ac3843
+--- /dev/null
++++ b/src/system/kernel/arch/x86/32/memset_sse2.S
+@@ -0,0 +1,103 @@
++/*
++ * Copyright 2026, RenkuOS Sony VAIO P project.
++ * Distributed under the terms of the MIT License.
++ *
++ * An SSE2 memset() for the userspace commpage entry only
++ * (COMMPAGE_ENTRY_X86_MEMSET, see x86_initialize_syscall() in
++ * syscalls.cpp), the same treatment and for the same reason as
++ * memcpy_sse2.S next to this file: on an in-order core such as the
++ * Atom Z5xx (Bonnell) in the Sony VAIO P, "rep stos" has no
++ * fast-string acceleration, and explicit SIMD stores are faster for
++ * anything but tiny fills. The kernel's own internal memset() --
++ * src/system/kernel/lib/arch/x86/memset.S -- is untouched; this
++ * routine only ever runs copied into the commpage, in ring 3, under
++ * whichever thread's own already-managed FPU/SSE state.
++ *
++ * Unlike memcpy, memset has only one address to worry about aligning
++ * (the destination -- the fill byte isn't read from memory), so there
++ * is one aligned bulk loop (MOVDQA) and one unaligned one (MOVDQU),
++ * chosen once up front from the destination pointer alone.
++ */
++
++
++#ifdef __HAIKU__
++#include <asm_defs.h>
++#endif
++
++
++.align 4
++FUNCTION(x86_user_memset_sse2):
++	push	%edi
++	movl	8(%esp),%edi		/* dst */
++	movzbl	12(%esp),%eax		/* c, zero-extended byte */
++	movl	16(%esp),%ecx		/* n */
++
++	/* replicate the fill byte across all 4 bytes of %eax -- used both
++	 * to seed the SSE2 broadcast below and, as-is, for the rep stosl
++	 * tail, so it's computed once regardless of which path is taken. */
++	movb	%al,%ah
++	movl	%eax,%edx
++	shll	$16,%eax
++	orl	%edx,%eax
++
++	cmpl	$64,%ecx
++	jb	.Lmemset_sse2_small
++
++	movd	%eax,%xmm0
++	pshufd	$0,%xmm0,%xmm0
++
++	testl	$15,%edi
++	jnz	.Lmemset_sse2_bulk_unaligned
++
++.Lmemset_sse2_bulk_aligned:
++	movl	%ecx,%edx		/* stash full length; ecx becomes the block count */
++	shrl	$6,%ecx			/* number of 64-byte (4x xmm) blocks */
++.Lmemset_sse2_loop_aligned:
++	movdqa	%xmm0,(%edi)
++	movdqa	%xmm0,16(%edi)
++	movdqa	%xmm0,32(%edi)
++	movdqa	%xmm0,48(%edi)
++	addl	$64,%edi
++	decl	%ecx
++	jnz	.Lmemset_sse2_loop_aligned
++	andl	$63,%edx		/* bytes left over below one 64-byte block */
++	movl	%edx,%ecx
++	jmp	.Lmemset_sse2_small
++
++.Lmemset_sse2_bulk_unaligned:
++	movl	%ecx,%edx
++	shrl	$6,%ecx
++.Lmemset_sse2_loop_unaligned:
++	movdqu	%xmm0,(%edi)
++	movdqu	%xmm0,16(%edi)
++	movdqu	%xmm0,32(%edi)
++	movdqu	%xmm0,48(%edi)
++	addl	$64,%edi
++	decl	%ecx
++	jnz	.Lmemset_sse2_loop_unaligned
++	andl	$63,%edx
++	movl	%edx,%ecx
++
++.Lmemset_sse2_small:
++	/* fill the remaining 0-63 (or, for a small call, the whole
++	 * original) length in %ecx the same dword+trailing way the
++	 * generic memset already does, so small/tail fills are exactly as
++	 * fast as they always were. %eax already holds the replicated
++	 * fill pattern from above. */
++	movl	%ecx,%edx
++	shrl	$2,%ecx
++	rep
++	stosl
++	movl	%edx,%ecx
++	andl	$3,%ecx
++	jz	.Lmemset_sse2_done
++1:	stosb
++	decl	%ecx
++	jnz	1b
++
++.Lmemset_sse2_done:
++	movl	8(%esp),%eax		/* return value: original dst */
++	pop	%edi
++	ret
++FUNCTION_END(x86_user_memset_sse2)
++SYMBOL(x86_user_memset_sse2_end):
 diff --git a/src/system/kernel/arch/x86/32/syscalls.cpp b/src/system/kernel/arch/x86/32/syscalls.cpp
-index 7fcee05a3c..731e3034ab 100644
+index 7fcee05a3c..4d9d2d440e 100644
 --- a/src/system/kernel/arch/x86/32/syscalls.cpp
 +++ b/src/system/kernel/arch/x86/32/syscalls.cpp
-@@ -26,6 +26,10 @@ extern unsigned int x86_user_syscall_sysenter_end;
+@@ -26,6 +26,13 @@ extern unsigned int x86_user_syscall_sysenter_end;
  // sysenter handler
  extern "C" void x86_sysenter();
  
-+// SSE2 commpage memcpy (userspace only -- see memcpy_sse2.S)
++// SSE2 commpage memcpy/memset (userspace only -- see memcpy_sse2.S /
++// memset_sse2.S)
 +extern "C" void x86_user_memcpy_sse2(void);
 +extern unsigned int x86_user_memcpy_sse2_end;
++extern "C" void x86_user_memset_sse2(void);
++extern unsigned int x86_user_memset_sse2_end;
 +
  
  void (*gX86SetSyscallStack)(addr_t stackTop) = NULL;
  
-@@ -113,10 +117,20 @@ x86_initialize_syscall(void)
+@@ -113,13 +120,31 @@ x86_initialize_syscall(void)
  	addr_t position = fill_commpage_entry(COMMPAGE_ENTRY_X86_SYSCALL,
  		syscallCode, len);
  
@@ -14535,18 +14785,31 @@ index 7fcee05a3c..731e3034ab 100644
  	addr_t memcpyPosition = fill_commpage_entry(COMMPAGE_ENTRY_X86_MEMCPY,
 -		(const void*)memcpy, memcpyLen);
 +		userMemcpy, memcpyLen);
++	// Same treatment as memcpy just above, and for the same reason --
++	// see memset_sse2.S.
++	const void* userMemset = (const void*)memset;
  	size_t memsetLen = (addr_t)&memset_end - (addr_t)memset;
++	if (all_cpus_have_feature(FEATURE_COMMON, IA32_FEATURE_SSE2)) {
++		userMemset = (const void*)&x86_user_memset_sse2;
++		memsetLen = (addr_t)&x86_user_memset_sse2_end
++			- (addr_t)&x86_user_memset_sse2;
++	}
  	addr_t memsetPosition = fill_commpage_entry(COMMPAGE_ENTRY_X86_MEMSET,
- 		(const void*)memset, memsetLen);
+-		(const void*)memset, memsetLen);
++		userMemset, memsetLen);
+ 
+ 	// add syscall to the commpage image
+ 	image_id image = get_commpage_image();
 diff --git a/src/system/kernel/arch/x86/Jamfile b/src/system/kernel/arch/x86/Jamfile
-index 49bbbf1798..8937c1a032 100644
+index 49bbbf1798..b2d0ab987b 100644
 --- a/src/system/kernel/arch/x86/Jamfile
 +++ b/src/system/kernel/arch/x86/Jamfile
-@@ -60,6 +60,7 @@ if $(TARGET_ARCH) = x86_64 {
+@@ -60,6 +60,8 @@ if $(TARGET_ARCH) = x86_64 {
  		descriptors.cpp
  		errata.cpp
  		interrupts.S
 +		memcpy_sse2.S
++		memset_sse2.S
  		signals.cpp
  		signals_asm.S
  		syscalls.cpp
