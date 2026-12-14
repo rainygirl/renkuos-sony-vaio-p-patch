@@ -6,9 +6,7 @@ This folder contains the scripts that apply the Sony VAIO P (VGN-P70H_G) boot/in
 
 The patches are applied to the latest RenkuOS/Source `main` commit at build time, not to Haiku's own source. The builder applies `vaio-p-patches.diff` to that checkout before building.
 
-RenkuOS publishes x86_64 images, which the VAIO P cannot run: its Atom Z520 has no long mode. This project builds the latest source as an `x86_gcc2h` hybrid instead. Details are in [`AGENTS.md`](AGENTS.md).
-
-Development and technical notes -- what each patch does, why, and what was measured -- are in [`AGENTS.md`](AGENTS.md).
+RenkuOS publishes x86_64 images, which the VAIO P cannot run: its Atom Z520 has no long mode. This project builds the latest source as an `x86_gcc2h` hybrid instead.
 
 ## Current ISO
 
@@ -38,20 +36,19 @@ After it is up, this shows what happened on that boot:
 grep -iE 'reroll|early wake' /var/log/syslog
 ```
 
-`AP came up after N deliberate reboot(s)` means it got both CPUs; `AP unresponsive after 8 reroll(s)` means the retries ran out and it continued with one. Details are in "Repeated reboots at power-on are the reroll working" in [`AGENTS.md`](AGENTS.md).
+`AP came up after N deliberate reboot(s)` means it got both CPUs; `AP unresponsive after 8 reroll(s)` means the retries ran out and it continued with one.
 
 ## Do not run `pkgman update` (or update through HaikuDepot) on this machine
 
-`pkgman update`/HaikuDepot's "Update" pull the latest `haiku` package -- which contains the kernel, all kernel add-ons, and the kits -- from the online repository and replace the one this ISO was built with, silently undoing every hardware-specific fix these patches make (in particular, re-enabling `x86_acpi_cstates` on this exact CPU, which hard-hangs the machine -- see "cpuidle" in [`AGENTS.md`](AGENTS.md)). Confirmed on real hardware: a freshly installed, working system stopped booting (Haiku logo shows, then freezes, no boot icons, no debug output even with it enabled -- because the machine reboots into a system now missing this ISO's fixes) immediately after running `pkgman update`. There is no supported way to update this system other than rebuilding and reinstalling from a newer patch baseline.
+`pkgman update`/HaikuDepot's "Update" pull the latest `haiku` package -- which contains the kernel, all kernel add-ons, and the kits -- from the online repository and replace the one this ISO was built with, silently undoing every hardware-specific fix these patches make (in particular, re-enabling `x86_acpi_cstates` on this exact CPU, which hard-hangs the machine). Confirmed on real hardware: a freshly installed, working system stopped booting (Haiku logo shows, then freezes, no boot icons, no debug output even with it enabled -- because the machine reboots into a system now missing this ISO's fixes) immediately after running `pkgman update`. There is no supported way to update this system other than rebuilding and reinstalling from a newer patch baseline.
 
 ## Files
 
 | File | Description |
 |---|---|
-| `vaio-p-patches.diff` | Unified diff containing every VAIO P patch. What each one does is documented in [`AGENTS.md`](AGENTS.md). Generated via `git diff HEAD --binary`. |
+| `vaio-p-patches.diff` | Unified diff containing every VAIO P patch. Generated via `git diff HEAD --binary`. |
 | `build-vaio-p-iso.sh` | Runs on **Linux (amd64)**. Clones RenkuOS/Source and buildtools, checks out the commit the current RenkuOS nightly was built from, applies the patch, builds the 32-bit cross-toolchain, and runs `jam -q @nightly-anyboot`. |
 | `docker-build-vaio-p-iso.sh` | **macOS**-side wrapper. Sets up an amd64 Docker container (`ubuntu:22.04`, Rosetta-accelerated, named `vaio-p-builder`) with the whole build on a Docker named volume, runs `build-vaio-p-iso.sh` inside it, and copies the ISO out. |
-| `AGENTS.md` / `AGENTS.ko.md` | Development and technical notes: what each patch does and why, what was measured on hardware, and the traps worth knowing before touching any of it. |
 | `LICENSE` | MIT license covering the new code added by these patches (the `sony_ec` and `intel_est` drivers in particular). |
 
 The legacy `x86_gcc2` cross-compiler requires `-m32` host support, which neither macOS nor arm64 Linux provide -- so it cannot be built directly on macOS, nor in an arm64 container. On macOS, always build through `docker-build-vaio-p-iso.sh`, which runs everything inside an amd64 Linux container and refuses to reuse a container of another architecture.

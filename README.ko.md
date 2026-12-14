@@ -6,9 +6,7 @@ English version: [`README.md`](README.md).
 
 패치는 Haiku 자체 소스가 아니라 빌드 시점의 RenkuOS/Source 최신 `main`에 적용됩니다. 빌더가 해당 트리에 `vaio-p-patches.diff`를 적용한 뒤 빌드합니다.
 
-RenkuOS는 x86_64 이미지를 배포하지만 VAIO P의 Atom Z520은 long mode가 없어 실행할 수 없습니다. 이 프로젝트는 최신 소스를 `x86_gcc2h` 하이브리드로 빌드합니다. 자세한 내용은 [`AGENTS.ko.md`](AGENTS.ko.md)에 있습니다.
-
-개발·기술 노트(각 패치가 무엇을 왜 고치는지, 무엇을 측정했는지)는 [`AGENTS.ko.md`](AGENTS.ko.md)에 있습니다.
+RenkuOS는 x86_64 이미지를 배포하지만 VAIO P의 Atom Z520은 long mode가 없어 실행할 수 없습니다. 이 프로젝트는 최신 소스를 `x86_gcc2h` 하이브리드로 빌드합니다.
 
 ## 현재 ISO
 
@@ -38,11 +36,11 @@ This is expected and may repeat several times before the machine finishes bootin
 grep -iE 'reroll|early wake' /var/log/syslog
 ```
 
-`AP came up after N deliberate reboot(s)`면 CPU 2개로 성공한 것이고, `AP unresponsive after 8 reroll(s)`면 재시도를 다 쓰고 CPU 1개로 부팅한 것입니다. 자세한 내용은 [`AGENTS.ko.md`](AGENTS.ko.md)를 참고하세요.
+`AP came up after N deliberate reboot(s)`면 CPU 2개로 성공한 것이고, `AP unresponsive after 8 reroll(s)`면 재시도를 다 쓰고 CPU 1개로 부팅한 것입니다.
 
 ## 이 기기에서는 `pkgman update`(또는 HaikuDepot 업데이트)를 실행하지 마세요
 
-`pkgman update`나 HaikuDepot의 "Update"는 온라인 저장소에서 최신 `haiku` 패키지(커널, 모든 커널 add-on, kit 일체를 담고 있음)를 받아와 이 ISO가 빌드될 때 쓰인 것을 그대로 교체해버립니다 — 이 패치들이 적용한 하드웨어 전용 수정 전부가 조용히 무효화됩니다(특히 이 정확한 CPU에서 시스템을 완전히 멈추게 하는 `x86_acpi_cstates`가 다시 켜짐 — [`AGENTS.ko.md`](AGENTS.ko.md)의 "cpuidle" 참고). 실기로 확인됨: 정상 설치되어 잘 부팅되던 시스템이 `pkgman update`를 실행한 직후부터 부팅이 멈췄습니다(HAIKU 로고는 뜨지만 그 뒤로 아이콘이 하나도 안 켜지고 멈추며, DEBUG 옵션을 켜도 출력이 없음 — 이제 이 ISO의 수정이 빠진 시스템으로 재부팅되기 때문입니다). 이 시스템을 업데이트하는 지원되는 방법은 없습니다 — 더 최신 패치 기준으로 다시 빌드하고 재설치하는 것뿐입니다.
+`pkgman update`나 HaikuDepot의 "Update"는 온라인 저장소에서 최신 `haiku` 패키지(커널, 모든 커널 add-on, kit 일체를 담고 있음)를 받아와 이 ISO가 빌드될 때 쓰인 것을 그대로 교체해버립니다 — 이 패치들이 적용한 하드웨어 전용 수정 전부가 조용히 무효화됩니다(특히 이 정확한 CPU에서 시스템을 완전히 멈추게 하는 `x86_acpi_cstates`가 다시 켜짐). 실기로 확인됨: 정상 설치되어 잘 부팅되던 시스템이 `pkgman update`를 실행한 직후부터 부팅이 멈췄습니다(HAIKU 로고는 뜨지만 그 뒤로 아이콘이 하나도 안 켜지고 멈추며, DEBUG 옵션을 켜도 출력이 없음 — 이제 이 ISO의 수정이 빠진 시스템으로 재부팅되기 때문입니다). 이 시스템을 업데이트하는 지원되는 방법은 없습니다 — 더 최신 패치 기준으로 다시 빌드하고 재설치하는 것뿐입니다.
 
 ## 파일 구성
 
@@ -51,7 +49,6 @@ grep -iE 'reroll|early wake' /var/log/syslog
 | `vaio-p-patches.diff` | 위에 설명한 VAIO P 패치를 모두 담은 unified diff입니다. `git diff`로 생성됩니다. |
 | `build-vaio-p-iso.sh` | **Linux(amd64)**에서 실행합니다. RenkuOS/Source와 buildtools를 클론하고, 현재 RenkuOS nightly가 빌드된 커밋을 체크아웃해 패치를 적용한 뒤, 32비트 크로스툴체인 빌드와 `jam -q @nightly-anyboot`까지 자동화합니다. |
 | `docker-build-vaio-p-iso.sh` | **macOS**에서 실행하는 래퍼입니다. amd64 Docker 컨테이너(`ubuntu:22.04`, Rosetta 가속, 이름 `vaio-p-builder`)를 준비하고 빌드 전체를 Docker named volume에 둔 채 `build-vaio-p-iso.sh`를 실행한 뒤 ISO를 꺼내옵니다. |
-| `AGENTS.md` / `AGENTS.ko.md` | 개발·기술 노트. 각 패치가 무엇을 왜 고치는지, 실기에서 무엇을 측정했는지, 손대기 전에 알아둘 함정들. |
 | `LICENSE` | 이 패치들이 추가한 신규 코드(특히 `sony_ec`, `intel_est` 드라이버)에 적용되는 MIT 라이선스입니다. |
 
 레거시 `x86_gcc2` 크로스컴파일러는 `-m32` 호스트 지원이 필요한데, macOS와 arm64 Linux 모두 이를 제공하지 않아 macOS에서도, arm64 컨테이너에서도 직접 빌드할 수 없습니다. 그래서 macOS에서는 반드시 `docker-build-vaio-p-iso.sh`를 통해 amd64 Linux 컨테이너 안에서 빌드해야 하며, 래퍼는 다른 아키텍처의 컨테이너를 재사용하지 않도록 확인합니다.
