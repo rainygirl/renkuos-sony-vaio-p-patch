@@ -83,7 +83,7 @@ cd tools/vaio-p
 
 ### Why `--distro-compatibility default`
 
-That is what the RenkuOS nightly builds with. It ships no trademarked artwork, so an installed system comes up without the desktop logo; [`restore-haiku-logo.sh`](restore-haiku-logo.sh) puts it back. The upstream boot code draws the generated splash header, but its default logo pixels are empty. `vaio-p-patches.diff` replaces them with the RenkuOS logo; the change is also available as standalone [`renkuos-logopatch`](../renkuos-logopatch/README.md).
+That is what the RenkuOS nightly builds with. It ships no trademarked artwork, so an installed system comes up without the desktop logo; [`restore-haiku-logo.sh`](restore-haiku-logo.sh) puts it back. The boot splash is RenkuOS's own, unchanged: no logo, a row of stage icons, each of which turns into a letter of R-E-N-K-U-O-S as boot progresses.
 
 ## Graphics
 

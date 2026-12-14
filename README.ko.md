@@ -83,7 +83,7 @@ cd tools/vaio-p
 
 ### `--distro-compatibility default`를 쓰는 이유
 
-RenkuOS nightly가 이 설정으로 빌드하기 때문입니다. 상표가 있는 아트워크를 포함하지 않으므로 설치된 시스템의 바탕화면 로고가 비어 있는데, [`restore-haiku-logo.sh`](restore-haiku-logo.sh)로 되돌릴 수 있습니다. upstream 부팅 코드는 생성된 스플래시 헤더를 그리지만 기본 로고 픽셀은 비어 있습니다. `vaio-p-patches.diff`가 이를 RenkuOS 로고로 바꿉니다. 단독 패치는 [`renkuos-logopatch`](../renkuos-logopatch/README.md)에 있습니다.
+RenkuOS nightly가 이 설정으로 빌드하기 때문입니다. 상표가 있는 아트워크를 포함하지 않으므로 설치된 시스템의 바탕화면 로고가 비어 있는데, [`restore-haiku-logo.sh`](restore-haiku-logo.sh)로 되돌릴 수 있습니다. 부팅 화면은 RenkuOS 공식 그대로입니다. 로고 없이 단계 아이콘 한 줄이 나오고, 부팅이 진행되면서 아이콘이 하나씩 R-E-N-K-U-O-S 글자로 바뀝니다.
 
 ## 그래픽
 
