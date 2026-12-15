@@ -5771,6 +5771,404 @@ index 377a9f9844..c482aec44d 100644
  };
  
  #endif /* _UVC_DEFRAMER_H */
+diff --git a/src/apps/codycam/CodyCam.cpp b/src/apps/codycam/CodyCam.cpp
+index 81dcc33adb..3898ee4720 100644
+--- a/src/apps/codycam/CodyCam.cpp
++++ b/src/apps/codycam/CodyCam.cpp
+@@ -12,6 +12,7 @@
+ #include <unistd.h>
+ 
+ #include <Alert.h>
++#include <Autolock.h>
+ #include <Button.h>
+ #include <Catalog.h>
+ #include <FindDirectory.h>
+@@ -84,7 +85,10 @@ CodyCam::CodyCam()
+ 	fVideoConsumer(NULL),
+ 	fWindow(NULL),
+ 	fPort(0),
+-	fVideoControlWindow(NULL)
++	fVideoControlWindow(NULL),
++	fRequestedInput(-1),
++	fSetUpStatus(B_NO_INIT),
++	fConnected(false)
+ {
+ 	int32 index = 0;
+ 	kCaptureRates[index++].name = B_TRANSLATE("Every 15 seconds");
+@@ -137,8 +141,8 @@ CodyCam::ReadyToRun()
+ 		B_NOT_ZOOMABLE | B_NOT_V_RESIZABLE
+ 		| B_AUTO_UPDATE_SIZE_LIMITS, &fPort);
+ 
+-	if (_SetUpNodes() != B_OK)
+-		fWindow->ToggleMenuOnOff();
++	fSetUpStatus = _SetUpNodes();
++	((VideoWindow*)fWindow)->SetVideoMenuEnabled(fSetUpStatus == B_OK);
+ 
+ 	((VideoWindow*)fWindow)->ApplyControls();
+ }
+@@ -202,6 +206,14 @@ CodyCam::MessageReceived(BMessage* message)
+ 			fVideoControlWindow = NULL;
+ 			break;
+ 
++		case msg_video_input:
++		{
++			int32 node;
++			if (message->FindInt32("node", &node) == B_OK)
++				_SelectVideoInput(node);
++			break;
++		}
++
+ 		default:
+ 			BApplication::MessageReceived(message);
+ 			break;
+@@ -214,6 +226,9 @@ CodyCam::_SetUpNodes()
+ {
+ 	status_t status = B_OK;
+ 
++	((VideoWindow*)fWindow)->ClearError();
++	((VideoWindow*)fWindow)->SetCurrentVideoInput(-1);
++
+ 	/* find the media roster */
+ 	fMediaRoster = BMediaRoster::Roster(&status);
+ 	if (status != B_OK) {
+@@ -229,35 +244,53 @@ CodyCam::_SetUpNodes()
+ 		return status;
+ 	}
+ 
+-	/* find a video producer node */
+-	INFO("CodyCam acquiring VideoInput node\n");
+-	status = fMediaRoster->GetVideoInput(&fProducerNode);
++	/* find a video producer node: the one chosen in the menu, else the
++	   default video input */
++	status = B_NAME_NOT_FOUND;
++	if (fRequestedInput > 0) {
++		INFO("CodyCam acquiring video input node %" B_PRId32 "\n",
++			fRequestedInput);
++		status = fMediaRoster->GetNodeFor(fRequestedInput, &fProducerNode);
++		if (status != B_OK)
++			fRequestedInput = -1;
++	}
++	if (status != B_OK) {
++		INFO("CodyCam acquiring VideoInput node\n");
++		status = fMediaRoster->GetVideoInput(&fProducerNode);
++	}
+ 	if (status != B_OK) {
++		fProducerNode = media_node::null;
+ 		BString text(B_TRANSLATE("Cannot find a video source.\n"
+ 			"You need a webcam to use %appname%."));
+ 		text.ReplaceFirst("%appname%", B_TRANSLATE_SYSTEM_NAME("CodyCam"));
+ 		fWindow->ErrorAlert(text, status);
+ 		return status;
+ 	}
++	((VideoWindow*)fWindow)->SetCurrentVideoInput(fProducerNode.node);
+ 
+-	/* create the video consumer node */
+-	fVideoConsumer = new VideoConsumer("CodyCam",
+-		((VideoWindow*)fWindow)->VideoView(),
+-		((VideoWindow*)fWindow)->StatusLine(), NULL, 0);
++	/* create the video consumer node, once: it stays when another video
++	   input is chosen, as releasing it closes the window */
+ 	if (fVideoConsumer == NULL) {
+-		fWindow->ErrorAlert(B_TRANSLATE("Cannot create a video window"),
+-			B_ERROR);
+-		return B_ERROR;
+-	}
++		fVideoConsumer = new VideoConsumer("CodyCam",
++			((VideoWindow*)fWindow)->VideoView(),
++			((VideoWindow*)fWindow)->StatusLine(), NULL, 0);
++		if (fVideoConsumer == NULL) {
++			fWindow->ErrorAlert(B_TRANSLATE("Cannot create a video window"),
++				B_ERROR);
++			return B_ERROR;
++		}
+ 
+-	/* register the node */
+-	status = fMediaRoster->RegisterNode(fVideoConsumer);
+-	if (status != B_OK) {
+-		fWindow->ErrorAlert(B_TRANSLATE("Cannot register the video window"),
+-			status);
+-		return status;
++		/* register the node */
++		status = fMediaRoster->RegisterNode(fVideoConsumer);
++		if (status != B_OK) {
++			fWindow->ErrorAlert(
++				B_TRANSLATE("Cannot register the video window"), status);
++			// Not released: that would close the window.
++			fVideoConsumer = NULL;
++			return status;
++		}
++		fPort = fVideoConsumer->ControlPort();
+ 	}
+-	fPort = fVideoConsumer->ControlPort();
+ 
+ 	/* find free producer output */
+ 	int32 cnt = 0;
+@@ -296,6 +329,7 @@ CodyCam::_SetUpNodes()
+ 			"the video window"), status);
+ 		return status;
+ 	}
++	fConnected = true;
+ 
+ 
+ 	/* set time sources */
+@@ -388,22 +422,60 @@ CodyCam::_TearDownNodes()
+ 		INFO("stopping nodes!\n");
+ //		fMediaRoster->StopNode(fProducerNode, 0, true);
+ 		fMediaRoster->StopNode(fVideoConsumer->Node(), 0, true);
++	}
+ 
+-		/* disconnect */
+-		fMediaRoster->Disconnect(fProducerOut.node.node, fProducerOut.source,
+-			fConsumerIn.node.node, fConsumerIn.destination);
++	_DisconnectProducer();
+ 
+-		if (fProducerNode != media_node::null) {
+-			INFO("CodyCam releasing fProducerNode\n");
+-			fMediaRoster->ReleaseNode(fProducerNode);
+-			fProducerNode = media_node::null;
+-		}
++	if (fVideoConsumer) {
+ 		fMediaRoster->ReleaseNode(fVideoConsumer->Node());
+ 		fVideoConsumer = NULL;
+ 	}
+ }
+ 
+ 
++/*!	Disconnects the video input from the video window and releases it. Also
++	when setting up failed before or at connecting them.
++*/
++void
++CodyCam::_DisconnectProducer()
++{
++	if (fMediaRoster == NULL)
++		return;
++
++	if (fConnected) {
++		fMediaRoster->Disconnect(fProducerOut.node.node, fProducerOut.source,
++			fConsumerIn.node.node, fConsumerIn.destination);
++		fConnected = false;
++	}
++
++	if (fProducerNode != media_node::null) {
++		INFO("CodyCam releasing fProducerNode\n");
++		fMediaRoster->ReleaseNode(fProducerNode);
++		fProducerNode = media_node::null;
++	}
++}
++
++
++void
++CodyCam::_SelectVideoInput(media_node_id node)
++{
++	if (node == fProducerNode.node && fSetUpStatus == B_OK)
++		return;
++
++	// The settings window belongs to the node being left.
++	if (fVideoControlWindow != NULL) {
++		if (fVideoControlWindow->Lock())
++			fVideoControlWindow->Quit();
++		fVideoControlWindow = NULL;
++	}
++
++	_DisconnectProducer();
++	fRequestedInput = node;
++	fSetUpStatus = _SetUpNodes();
++	((VideoWindow*)fWindow)->SetVideoMenuEnabled(fSetUpStatus == B_OK);
++}
++
++
+ //	#pragma mark - Video Window Class
+ 
+ 
+@@ -459,6 +531,12 @@ VideoWindow::VideoWindow(const char* title, window_type type,
+ 
+ 	menuBar->AddItem(fMenu);
+ 
++	// Filled in when the menu bar is opened: cameras come and go.
++	fVideoInputMenu = new BMenu(B_TRANSLATE("Video input"));
++	fCurrentVideoInput = -1;
++	_UpdateVideoInputMenu();
++	menuBar->AddItem(fVideoInputMenu);
++
+ 	/* add some controls */
+ 	_BuildCaptureControls();
+ 
+@@ -775,14 +853,33 @@ VideoWindow::ErrorAlert(const char* message, status_t err)
+ 	fErrorView->SetAlignment(B_ALIGN_CENTER);
+ 	fErrorView->SetExplicitMinSize(BSize(VIDEO_SIZE_X, VIDEO_SIZE_Y));
+ 	fErrorView->SetExplicitMaxSize(BSize(VIDEO_SIZE_X, VIDEO_SIZE_Y));
+-	fErrorView->Show();
+-	fVideoView->Hide();
++	// Show() and Hide() nest: once each, however many errors.
++	if (fErrorView->IsHidden(fErrorView))
++		fErrorView->Show();
++	if (!fVideoView->IsHidden(fVideoView))
++		fVideoView->Hide();
+ 	Unlock();
+ 
+ 	printf("%s\n%s [%" B_PRIx32 "]", message, strerror(err), err);
+ }
+ 
+ 
++/*!	Undoes ErrorAlert(), for a video input that works after one that did
++	not.
++*/
++void
++VideoWindow::ClearError()
++{
++	BAutolock locker(this);
++
++	fErrorView->SetText("");
++	fErrorView->SetExplicitMinSize(BSize(B_SIZE_UNSET, B_SIZE_UNSET));
++	fErrorView->SetExplicitMaxSize(BSize(B_SIZE_UNSET, B_SIZE_UNSET));
++	if (fVideoView->IsHidden(fVideoView))
++		fVideoView->Show();
++}
++
++
+ void
+ VideoWindow::_SetUpSettings(const char* filename, const char* dirname)
+ {
+@@ -864,16 +961,69 @@ VideoWindow::_QuitSettings()
+ 
+ 
+ void
+-VideoWindow::ToggleMenuOnOff()
++VideoWindow::SetVideoMenuEnabled(bool enabled)
++{
++	BAutolock locker(this);
++
++	fMenu->FindItem(msg_video)->SetEnabled(enabled);
++	fMenu->FindItem(msg_start)->SetEnabled(enabled);
++	fMenu->FindItem(msg_stop)->SetEnabled(enabled);
++}
++
++
++void
++VideoWindow::SetCurrentVideoInput(media_node_id node)
++{
++	BAutolock locker(this);
++
++	fCurrentVideoInput = node;
++	_UpdateVideoInputMenu();
++}
++
++
++void
++VideoWindow::MenusBeginning()
++{
++	_UpdateVideoInputMenu();
++	BWindow::MenusBeginning();
++}
++
++
++/*!	Lists the live physical video producers -- the cameras the media add-ons
++	have a node for -- with the one in use marked.
++*/
++void
++VideoWindow::_UpdateVideoInputMenu()
+ {
+-	BMenuItem* item = fMenu->FindItem(msg_video);
+-	item->SetEnabled(!item->IsEnabled());
++	fVideoInputMenu->RemoveItems(0, fVideoInputMenu->CountItems(), true);
+ 
+-	item = fMenu->FindItem(msg_start);
+-	item->SetEnabled(!item->IsEnabled());
++	live_node_info nodes[32];
++	int32 count = 32;
++	media_format format;
++	format.type = B_MEDIA_RAW_VIDEO;
++
++	// CurrentRoster(): the application creates the roster, and this runs
++	// once before it does.
++	BMediaRoster* roster = BMediaRoster::CurrentRoster();
++	if (roster == NULL || roster->GetLiveNodes(nodes, &count, NULL, &format,
++			NULL, B_BUFFER_PRODUCER | B_PHYSICAL_INPUT) != B_OK)
++		count = 0;
++
++	for (int32 i = 0; i < count; i++) {
++		BMessage* message = new BMessage(msg_video_input);
++		message->AddInt32("node", nodes[i].node.node);
++		BMenuItem* item = new BMenuItem(nodes[i].name, message);
++		item->SetTarget(be_app);
++		item->SetMarked(nodes[i].node.node == fCurrentVideoInput);
++		fVideoInputMenu->AddItem(item);
++	}
+ 
+-	item = fMenu->FindItem(msg_stop);
+-	item->SetEnabled(!item->IsEnabled());
++	if (count == 0) {
++		BMenuItem* item = new BMenuItem(B_TRANSLATE("No video input found"),
++			NULL);
++		item->SetEnabled(false);
++		fVideoInputMenu->AddItem(item);
++	}
+ }
+ 
+ 
+diff --git a/src/apps/codycam/CodyCam.h b/src/apps/codycam/CodyCam.h
+index 742d9d51ad..91e53e99f7 100644
+--- a/src/apps/codycam/CodyCam.h
++++ b/src/apps/codycam/CodyCam.h
+@@ -47,6 +47,7 @@ enum {
+ 
+ 	msg_setup		= 'setp',
+ 	msg_video		= 'vdeo',
++	msg_video_input	= 'vinp',
+ 
+ 	msg_control_win = 'ctlw'
+ };
+@@ -104,6 +105,8 @@ public:
+ private:
+ 			status_t		_SetUpNodes();
+ 			void			_TearDownNodes();
++			void			_DisconnectProducer();
++			void			_SelectVideoInput(media_node_id node);
+ 
+ 			BMediaRoster*	fMediaRoster;
+ 			media_node		fTimeSourceNode;
+@@ -114,6 +117,9 @@ private:
+ 			VideoWindow*	fWindow;
+ 			port_id			fPort;
+ 			ControlWindow*	fVideoControlWindow;
++			media_node_id	fRequestedInput;
++			status_t		fSetUpStatus;
++			bool			fConnected;
+ };
+ 
+ 
+@@ -126,17 +132,21 @@ public:
+ 
+ 	virtual	bool			QuitRequested();
+ 	virtual	void			MessageReceived(BMessage* message);
++	virtual	void			MenusBeginning();
+ 
+ 			void			ApplyControls();
+ 
+ 			BView*			VideoView();
+ 			BStringView*	StatusLine();
+-			void			ToggleMenuOnOff();
++			void			SetVideoMenuEnabled(bool enabled);
++			void			SetCurrentVideoInput(media_node_id node);
+ 
+ 			void			ErrorAlert(const char*, status_t);
++			void			ClearError();
+ 
+ private:
+ 			void			_BuildCaptureControls();
++			void			_UpdateVideoInputMenu();
+ 
+ 			void			_SetUpSettings(const char* filename,
+ 								const char* dirname);
+@@ -172,6 +182,8 @@ private:
+ 			Settings*		fSettings;
+ 
+ 			BMenu* 			fMenu;
++			BMenu*			fVideoInputMenu;
++			media_node_id	fCurrentVideoInput;
+ 
+ 			StringValueSetting*		fServerSetting;
+ 			StringValueSetting*		fLoginSetting;
 diff --git a/src/apps/codycam/VideoConsumer.cpp b/src/apps/codycam/VideoConsumer.cpp
 index 5c56f60d0b..2095d2330b 100644
 --- a/src/apps/codycam/VideoConsumer.cpp
@@ -7020,6 +7418,211 @@ index ac869cfb84..63a396c562 100644
  		_SetLaunchStatus(status);
  		return status;
  	}
+diff --git a/src/servers/media/DefaultManager.cpp b/src/servers/media/DefaultManager.cpp
+index eb6f33e37b..7c764500ea 100644
+--- a/src/servers/media/DefaultManager.cpp
++++ b/src/servers/media/DefaultManager.cpp
+@@ -454,6 +454,15 @@ DefaultManager::_RescanThread()
+ 				true);
+ 			fPhysicalAudioIn = saved;
+ 		}
++		// The same for a camera: a saved one that appears later replaces
++		// the one standing in for it.
++		if (fPhysicalVideoIn != -1
++			&& fUsingFallback[_TypeIndex(kMsgTypeVideoIn)]) {
++			media_node_id saved = fPhysicalVideoIn;
++			_FindPhysical(&saved, kMsgTypeVideoIn, true, B_MEDIA_RAW_VIDEO,
++				true);
++			fPhysicalVideoIn = saved;
++		}
+ 
+ 		if (fAudioMixer == -1)
+ 			_FindAudioMixer();
+@@ -707,6 +716,51 @@ DefaultManager::_FindPhysical(volatile media_node_id *id, uint32 default_type,
+ }
+ 
+ 
++/*!	\a node was unregistered, or its team is gone. A default video input
++	that still named it would be handed out to every caller of
++	BMediaRoster::GetVideoInput() until the next start of the media services,
++	and connecting to it fails. NodeManager::GetDefaultNode() picks the next
++	one.
++*/
++void
++DefaultManager::NodeRemoved(media_node_id node)
++{
++	if (node > 0 && fPhysicalVideoIn == node) {
++		syslog(LOG_NOTICE, "media_server: default video input %" B_PRId32
++			" is gone\n", node);
++		fPhysicalVideoIn = -1;
++	}
++}
++
++
++/*!	Makes \a node, a live physical video producer that NodeManager found, the
++	default video input, as _FindPhysical() does with the first real device
++	when there is no default. The rescan only looks while the default is
++	unset and only when it is asked to run; a camera node that appeared
++	outside of one, or replaced a node that went away, was never assigned, and
++	BMediaRoster::GetVideoInput() kept returning B_NAME_NOT_FOUND to CodyCam
++	with the camera running.
++
++	If a different camera is saved as the default, this one only stands in
++	for it: SaveState() keeps the saved one, and a rescan goes back to it
++	once it is there.
++*/
++void
++DefaultManager::UseVideoInput(media_node_id node)
++{
++	BMessage saved;
++	const bool fallback = _SavedDefault(kMsgTypeVideoIn, &saved);
++
++	fPhysicalVideoIn = node;
++	fUsingFallback[_TypeIndex(kMsgTypeVideoIn)] = fallback;
++	syslog(LOG_NOTICE, "media_server: no default video input; using node %"
++		B_PRId32 "%s\n", node, fallback ? " until the saved one is present"
++			: "");
++	if (fallback)
++		Rescan();
++}
++
++
+ /*!	Index into fUsingFallback[] for a saved-settings type. */
+ int32
+ DefaultManager::_TypeIndex(uint32 defaultType)
+diff --git a/src/servers/media/DefaultManager.h b/src/servers/media/DefaultManager.h
+index becddab9c7..fbdedf0e54 100644
+--- a/src/servers/media/DefaultManager.h
++++ b/src/servers/media/DefaultManager.h
+@@ -42,6 +42,12 @@ public:
+ 									int32 *input_id, node_type type);
+ 			status_t			Rescan();
+ 
++			// For NodeManager, which holds its lock: a node that is
++			// gone stops being the default video input, and a live physical
++			// video producer becomes it when there is none.
++			void				NodeRemoved(media_node_id node);
++			void				UseVideoInput(media_node_id node);
++
+ 			void				Dump();
+ 
+ 			void 				CleanupTeam(team_id team);
+diff --git a/src/servers/media/NodeManager.cpp b/src/servers/media/NodeManager.cpp
+index 076545d776..f6fc216947 100644
+--- a/src/servers/media/NodeManager.cpp
++++ b/src/servers/media/NodeManager.cpp
+@@ -130,7 +130,30 @@ NodeManager::GetDefaultNode(node_type type, media_node_id* _nodeID,
+ 	char* inputName, int32* _inputID)
+ {
+ 	BAutolock _(this);
+-	return fDefaultManager->Get(_nodeID, inputName, _inputID, type);
++	status_t status = fDefaultManager->Get(_nodeID, inputName, _inputID,
++		type);
++	if (type != VIDEO_INPUT)
++		return status;
++
++	// A default video input whose node is gone is no default.
++	if (status == B_OK && fNodeMap.find(*_nodeID) == fNodeMap.end()) {
++		fDefaultManager->NodeRemoved(*_nodeID);
++		status = B_NAME_NOT_FOUND;
++	}
++	if (status != B_NAME_NOT_FOUND)
++		return status;
++
++	// None assigned: take a live camera, as the default audio input is the
++	// first real physical input. Looked up here, under the lock, rather
++	// than by a rescan, which asks this server through BMediaRoster and so
++	// cannot run in the thread serving this request.
++	media_node_id id = _FindPhysicalVideoInput();
++	if (id < 0)
++		return B_NAME_NOT_FOUND;
++
++	fDefaultManager->UseVideoInput(id);
++	*_nodeID = id;
++	return B_OK;
+ }
+ 
+ 
+@@ -234,6 +257,7 @@ NodeManager::UnregisterNode(media_node_id id, team_id team,
+ 		*_flavorID = node.flavor_id;
+ 
+ 	fNodeMap.erase(found);
++	fDefaultManager->NodeRemoved(id);
+ 
+ 	TRACE("NodeManager::UnregisterNode leave: node %" B_PRId32 ", addon_id %"
+ 		B_PRId32 ", flavor_id %" B_PRId32 " team %" B_PRId32 "\n", id,
+@@ -1163,8 +1187,10 @@ NodeManager::CleanupTeam(team_id team)
+ 				", team %" B_PRId32 "\n", node.node_id, team);
+ 			// Ensure the slave node is removed from it's timesource
+ 			_NotifyTimeSource(node);
++			const media_node_id nodeID = node.node_id;
+ 			fNodeMap.erase(remove);
+-			BPrivate::media::notifications::NodesDeleted(&node.node_id, 1);
++			fDefaultManager->NodeRemoved(nodeID);
++			BPrivate::media::notifications::NodesDeleted(&nodeID, 1);
+ 			continue;
+ 		}
+ 
+@@ -1182,8 +1208,10 @@ NodeManager::CleanupTeam(team_id team)
+ 
+ 				// Ensure the slave node is removed from it's timesource
+ 				_NotifyTimeSource(node);
++				const media_node_id nodeID = node.node_id;
+ 				fNodeMap.erase(remove);
+-				BPrivate::media::notifications::NodesDeleted(&node.node_id, 1);
++				fDefaultManager->NodeRemoved(nodeID);
++				BPrivate::media::notifications::NodesDeleted(&nodeID, 1);
+ 			} else
+ 				node.team_ref_count.erase(teamRef);
+ 		}
+@@ -1387,6 +1415,35 @@ NodeManager::_AcquireNodeReference(media_node_id id, team_id team)
+ }
+ 
+ 
++/*!	The first registered node that is a physical input producing video,
++	raw video preferred to encoded; -1 if there is none. Its outputs are
++	known once it published them, which BMediaRoster::RegisterNode() does
++	right after registering it.
++*/
++media_node_id
++NodeManager::_FindPhysicalVideoInput()
++{
++	const media_type types[] = { B_MEDIA_RAW_VIDEO, B_MEDIA_ENCODED_VIDEO };
++	const uint64 kinds = B_BUFFER_PRODUCER | B_PHYSICAL_INPUT;
++
++	for (size_t i = 0; i < sizeof(types) / sizeof(types[0]); i++) {
++		for (NodeMap::iterator iterator = fNodeMap.begin();
++				iterator != fNodeMap.end(); iterator++) {
++			registered_node& node = iterator->second;
++			if ((node.kinds & kinds) != kinds)
++				continue;
++
++			for (OutputList::iterator output = node.output_list.begin();
++					output != node.output_list.end(); output++) {
++				if (output->format.type == types[i])
++					return node.node_id;
++			}
++		}
++	}
++	return -1;
++}
++
++
+ void
+ NodeManager::_NotifyTimeSource(registered_node& node)
+ {
+diff --git a/src/servers/media/NodeManager.h b/src/servers/media/NodeManager.h
+index fab52e4f08..88ff2ca7b0 100644
+--- a/src/servers/media/NodeManager.h
++++ b/src/servers/media/NodeManager.h
+@@ -157,6 +157,7 @@ private:
+ 			status_t			_AcquireNodeReference(media_node_id id,
+ 									team_id team);
+ 			void				_NotifyTimeSource(registered_node& node);
++			media_node_id		_FindPhysicalVideoInput();
+ 
+ private:
+ 			typedef std::map<media_addon_id, registered_node> NodeMap;
 diff --git a/src/servers/net/AutoconfigLooper.cpp b/src/servers/net/AutoconfigLooper.cpp
 index 92290c41d0..e254a685bd 100644
 --- a/src/servers/net/AutoconfigLooper.cpp

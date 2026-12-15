@@ -17,10 +17,15 @@ Apply in numeric order. Each diff is a plain `git diff` against the source tree 
 | `03-ehci-isochronous.diff` | `ehci.cpp`/`.h` | Four generic EHCI isochronous bugs: (1) TLENGTH overflowing into the status bits; (2) a 1 ms gap from an off-by-one in `fNextStartingFrame`; (3) only the last iTD of a multi-iTD transfer was unlinked, a use-after-free panic; (4) a race in starting-frame selection. Not a build dependency, but USB 2.0 capture panics or loses data without it. |
 | `04-codycam.diff` | `src/apps/codycam/VideoConsumer.cpp`/`.h` | CodyCam display: letterboxing instead of stretching, and rotating through all three bitmaps when the producer owns the buffers (fixes a tearing race). Independent of the others. |
 | `05-media-event-looper.diff` | `src/kits/media/MediaEventLooper.cpp` | `ControlLoop()` dereferenced `TimeSource()` unguarded. That call returns NULL while the media server shuts down, so a stopping webcam node crashed `media_addon_server`, taking the audio mixer with it. Generic and independent of the others. |
+| `06-default-video-input.diff` | `src/servers/media/DefaultManager.cpp`/`.h`, `NodeManager.cpp`/`.h`, `src/apps/codycam/CodyCam.cpp`/`.h` | A default video input that is always a camera that exists. The media server only looked for a video input during a rescan and only while none was set, and it never forgot a node that went away: once the camera's node was replaced (the add-on reloaded, the device re-enumerated), `BMediaRoster::GetVideoInput()` failed until the media services restarted, with the new node running. Now a node that goes away stops being the default, and `GetVideoInput()` with no default picks the first live physical video producer, as the default audio input is the first real physical input; a camera saved as the default in Media still wins when it is present. CodyCam gets a "Video input" menu listing the live cameras, the one in use marked, to switch between them; with none it says so, and a camera that appears later can be picked there. Switching keeps CodyCam's video window node, as releasing it closes the window. Independent of the others; needs RenkuOS `d1028141c2` or later (see below). |
 
 These patches also rely on a `BUSBInterface::SetAlternate()` fix: without it, `EndpointAt()` keeps returning alternate 0's endpoints and no isochronous data ever arrives. That fix is not included here because RenkuOS and Haiku master already carry it.
 
 ## Base and verification
+
+`06` is newer than the other five, and is cut from the patch set on RenkuOS `b70572c9e5` (2026-11-30). It builds on the media server's saved-default fallback, which RenkuOS added in `d1028141c2` and `e95a210256` (October 2026), so it does not apply to the older trees listed below. On `b70572c9e5`, `git apply --check` passes for it on its own, and the image built from the full patch set was tested in QEMU with a stand-in camera (a test media add-on with one or two physical video producers, and an application that registers its own): the default follows a replaced node, the menu switches between two cameras, and CodyCam starts and offers the menu with none. It was not tested with the VAIO P's camera.
+
+The rest of this section is about `01` to `05`.
 
 - The diffs were cut from the VAIO P patch set, whose baseline is [RenkuOS](https://github.com/RenkuOS/Source) `f04d7eb54a` (`hrev60072+55`). RenkuOS is a fork of Haiku.
 - `git apply --check` passes for each file on its own, and `git apply` succeeds for all five together, on:
@@ -49,7 +54,7 @@ git apply /path/to/webcam/*.diff
 
   Then put the built add-on in `/boot/system/non-packaged/add-ons/media/` and reboot. Remove the blocklist once a package with the fix is installed, or it hides the fixed add-on too.
 - **Kernel/kit side.** `02` changes `usb_raw` (kernel) and `libdevice.so` together, and the new ioctl numbers must match. Ship both, or neither.
-- **A "no camera" result that is not one.** With no default video input assigned, `BMediaRoster::GetVideoInput()` returns `B_NAME_NOT_FOUND` even though the camera is enumerated and producing frames. Check the syslog for `usb_webcam deframer` lines first.
+- **A "no camera" result that is not one.** Without `06`, `BMediaRoster::GetVideoInput()` can fail with the camera enumerated and producing frames: no default video input is assigned, or the default is a node that is gone. Check the syslog for `usb_webcam deframer` lines first. With `06` the media server logs `media_server: default video input ... is gone` and `media_server: no default video input; using node ...` when it changes the default.
 - **Do not load another UVC add-on beside it.** For example, [haiku-uvc-webcam](https://github.com/atomozero/haiku-uvc-webcam) and this `usb_webcam` both claim the same device.
 
 ## Notice

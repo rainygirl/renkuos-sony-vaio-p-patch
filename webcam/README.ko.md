@@ -17,10 +17,15 @@ English: [`README.md`](README.md) / Italiano: [`README.it.md`](README.it.md)
 | `03-ehci-isochronous.diff` | `ehci.cpp`/`.h` | EHCI isochronous 경로의 일반 버그 4개: (1) TLENGTH가 status 비트로 넘침, (2) `fNextStartingFrame` off-by-one으로 생기는 1ms 빈틈, (3) 여러 iTD 중 마지막 것만 unlink하는 use-after-free 패닉, (4) 시작 프레임 선택 경쟁 조건. 빌드 의존성은 아니지만, 없으면 USB 2.0 캡처에서 패닉이 나거나 데이터가 손실됩니다. |
 | `04-codycam.diff` | `src/apps/codycam/VideoConsumer.cpp`/`.h` | CodyCam 표시 수정: 늘리지 않고 letterbox로 표시, producer가 버퍼를 소유할 때 비트맵 3개를 돌려 써서 tearing 경쟁 조건 해결. 다른 diff와 독립입니다. |
 | `05-media-event-looper.diff` | `src/kits/media/MediaEventLooper.cpp` | `ControlLoop()`가 `TimeSource()`를 검사 없이 역참조했습니다. 미디어 서버 종료 중에는 이 값이 NULL이라, 멈추는 웹캠 노드가 `media_addon_server`를 죽이고 오디오 믹서까지 같이 죽었습니다. 일반 버그이며 다른 diff와 독립입니다. |
+| `06-default-video-input.diff` | `src/servers/media/DefaultManager.cpp`/`.h`, `NodeManager.cpp`/`.h`, `src/apps/codycam/CodyCam.cpp`/`.h` | 기본 비디오 입력이 늘 실제로 있는 카메라를 가리키게 합니다. 미디어 서버는 rescan 때, 그것도 기본값이 비어 있을 때만 비디오 입력을 찾았고, 사라진 노드를 잊지 않았습니다. 그래서 카메라 노드가 바뀌면(애드온 재로드, 장치 재인식) 새 노드가 돌고 있어도 미디어 서비스를 다시 시작할 때까지 `BMediaRoster::GetVideoInput()`이 실패했습니다. 이제 사라진 노드는 기본값에서 빠지고, 기본값이 없을 때 `GetVideoInput()`은 살아 있는 첫 물리 비디오 producer를 고릅니다. 기본 오디오 입력이 첫 실제 물리 입력이 되는 것과 같은 규칙이며, Media에서 기본으로 저장한 카메라가 있으면 그 카메라가 우선합니다. CodyCam에는 "Video input" 메뉴가 생겨 살아 있는 카메라 목록(사용 중인 것에 표시)에서 바꿔 고를 수 있습니다. 카메라가 없으면 없다고 표시하고, 나중에 나타난 카메라도 이 메뉴에서 고를 수 있습니다. 전환할 때 CodyCam의 비디오 창 노드는 유지합니다. 이 노드를 해제하면 창이 닫히기 때문입니다. 다른 diff와 독립이며, RenkuOS `d1028141c2` 이후 트리가 필요합니다(아래 참고). |
 
 이 패치들은 `BUSBInterface::SetAlternate()` 수정도 전제로 합니다. 이 수정이 없으면 `EndpointAt()`이 계속 alternate 0의 endpoint를 돌려줘 isochronous 데이터가 전혀 들어오지 않습니다. RenkuOS와 Haiku master에 이미 반영되어 있어 여기에는 넣지 않았습니다.
 
 ## 기준 커밋과 검증
+
+`06`은 나머지 다섯 개보다 나중 것으로, RenkuOS `b70572c9e5`(2026-11-30) 기준 패치 묶음에서 잘라냈습니다. RenkuOS가 `d1028141c2`와 `e95a210256`(2026년 10월)에서 넣은 미디어 서버의 저장된 기본값 fallback 코드 위에 만든 것이라, 아래의 예전 트리에는 적용되지 않습니다. `b70572c9e5`에서 단독 `git apply --check`가 통과하고, 전체 패치 묶음으로 빌드한 이미지를 QEMU에서 대역 카메라로 테스트했습니다. 대역 카메라는 물리 비디오 producer를 한두 개 만드는 테스트용 미디어 애드온과, 자기 노드를 직접 등록하는 앱입니다. 노드가 바뀌어도 기본값이 따라가고, 메뉴로 두 카메라를 오가며, 카메라가 없어도 CodyCam이 실행되어 메뉴를 보여주는 것을 확인했습니다. VAIO P의 실제 카메라로는 테스트하지 않았습니다.
+
+이 절의 나머지 내용은 `01`~`05`에 대한 것입니다.
 
 - VAIO P 패치 묶음에서 잘라낸 것이며, 그 기준은 Haiku fork인 [RenkuOS](https://github.com/RenkuOS/Source) `f04d7eb54a`(`hrev60072+55`)입니다.
 - 다음 세 트리에서 각 파일 단독으로 `git apply --check`가 통과하고, 다섯 개를 한꺼번에 `git apply`해도 성공합니다:
@@ -49,7 +54,7 @@ git apply /path/to/webcam/*.diff
 
   그다음 빌드한 애드온을 `/boot/system/non-packaged/add-ons/media/`에 넣고 재부팅합니다. 수정이 들어간 패키지를 설치한 뒤에는 이 blocklist를 지우세요. 그대로 두면 수정된 애드온까지 숨겨집니다.
 - **커널/킷 짝 맞추기.** `02`는 `usb_raw`(커널)와 `libdevice.so`를 함께 바꾸며, 새 ioctl 번호가 서로 맞아야 합니다. 둘을 같이 배포하거나 둘 다 빼야 합니다.
-- **카메라가 없는 것처럼 보여도 아닐 수 있음.** 기본 비디오 입력이 지정되지 않으면, 카메라가 인식되어 프레임을 내고 있어도 `BMediaRoster::GetVideoInput()`이 `B_NAME_NOT_FOUND`를 반환합니다. 먼저 syslog에서 `usb_webcam deframer` 줄을 확인하세요.
+- **카메라가 없는 것처럼 보여도 아닐 수 있음.** `06`이 없으면 카메라가 인식되어 프레임을 내고 있어도 `BMediaRoster::GetVideoInput()`이 실패할 수 있습니다. 기본 비디오 입력이 지정되지 않았거나, 이미 사라진 노드를 가리키는 경우입니다. 먼저 syslog에서 `usb_webcam deframer` 줄을 확인하세요. `06`이 있으면 미디어 서버가 기본값을 바꿀 때 `media_server: default video input ... is gone`과 `media_server: no default video input; using node ...`를 남깁니다.
 - **다른 UVC 애드온과 함께 올리지 마세요.** 예를 들어 [haiku-uvc-webcam](https://github.com/atomozero/haiku-uvc-webcam)과 이 `usb_webcam`은 같은 장치를 차지하려고 충돌합니다.
 
 ## 고지
