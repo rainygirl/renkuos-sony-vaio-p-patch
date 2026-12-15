@@ -212,7 +212,7 @@ index ea7e15d9e5..17b488c62f 100644
  			if $(HAIKU_PACKAGING_ARCHS) in x86_gcc2 x86 x86_64 {
  				AddOptionalHaikuImagePackages WebPositive ;
 diff --git a/build/jam/images/definitions/regular b/build/jam/images/definitions/regular
-index 826668d6a7..4e43897fd1 100644
+index 826668d6a7..71fc3dde0c 100644
 --- a/build/jam/images/definitions/regular
 +++ b/build/jam/images/definitions/regular
 @@ -189,6 +189,14 @@ SYSTEM_ADD_ONS_ACCELERANTS += [ FFilterByBuildFeatures
@@ -249,50 +249,17 @@ index 826668d6a7..4e43897fd1 100644
  ] ;
  
  SYSTEM_ADD_ONS_FILE_SYSTEMS +=
-@@ -395,33 +406,13 @@ local shortcutsSettingsFile = <settings>shortcuts_settings ;
- SEARCH on $(shortcutsSettingsFile) = [ FDirName $(HAIKU_TOP) data settings ] ;
- AddFilesToHaikuImage home config settings : $(shortcutsSettingsFile) ;
- 
--# Intel microcode for the Atom (Silvermont and Airmont) and Skylake CPUs, from
--# Intel's microcode-20261110 release, pinned to its commit and checked against
--# its SHA-256. The boot loader looks for it in non-packaged, where it reads files
--# before packagefs is up. Intel's license allows redistribution of the binaries
--# with the license beside them.
--if $(TARGET_ARCH) = x86 || $(TARGET_ARCH) = x86_64 {
--	local intelUcode = https://raw.githubusercontent.com/intel/Intel-Linux-Processor-Microcode-Data-Files/d71fe4e2f0f70a49ebbac7f2c7e915f181361974 ;
--	local ucodeFiles ;
--	# Bay Trail and Atom E3800 (Silvermont), Cherry Trail and Braswell
--	# (Airmont).
--	local file ;
--	for file in
--		06-37-08:274de36c289c0a39adc6752c1b1f39dd6842a649356472db9400d8746084c699
--		06-37-09:a4bf916f7d98981d3835b4e9d4803ed8c74c408119568bdaf5dd83d09ee21605
--		06-4c-03:bc42b04ed3ae6d2c2f954c16347aa08283014acc7e9fbf801c2690dc42c81038
--		06-4c-04:11045e50e2a617def5c2f6227cd6eaf0a565f0a5772b8da2422b432d77ed6a0f
--		# Skylake U and Y (Core 6th generation, mobile).
--		06-4e-03:2bbc1de08a66818f3f30f91e398d4ce0653a0a135954d4b12a9fe24d4da90819
--	{
--		local parts = [ Match "([^:]*):(.*)" : $(file) ] ;
--		ucodeFiles += [ DownloadFile $(parts[1])
--			: $(intelUcode)/intel-ucode/$(parts[1]) : : $(parts[2]) ] ;
--	}
--	ucodeFiles += [ DownloadFile LICENSE.intel-ucode
--		: $(intelUcode)/license
--		:
--		: 03efb1491c7e899feb2665fa299363e64035e5444c1b8bc1f6ebed30de964e12 ] ;
--	AddFilesToHaikuImage system non-packaged data firmware intel-ucode
--		: $(ucodeFiles) ;
--}
-+# VAIO P: Intel Atom (Bonnell, family 06 model 1c stepping 2) microcode
-+# update. The boot loader's ucode_load() only searches
-+# system/non-packaged/data/firmware/intel-ucode/<fam>-<model>-<stepping>,
-+# and without it this CPU runs on its shipped microcode forever
-+# ("ucode_load: couldn't find microcode" every boot).
-+local vaioPUcodeFile = 06-1c-02 ;
-+SEARCH on $(vaioPUcodeFile)
-+	= [ FDirName $(HAIKU_TOP) data system data firmware intel-ucode ] ;
-+AddFilesToHaikuImage system non-packaged data firmware intel-ucode
-+	: $(vaioPUcodeFile) ;
+@@ -413,6 +424,10 @@ if $(TARGET_ARCH) = x86 || $(TARGET_ARCH) = x86_64 {
+ 		06-4c-04:11045e50e2a617def5c2f6227cd6eaf0a565f0a5772b8da2422b432d77ed6a0f
+ 		# Skylake U and Y (Core 6th generation, mobile).
+ 		06-4e-03:2bbc1de08a66818f3f30f91e398d4ce0653a0a135954d4b12a9fe24d4da90819
++		# VAIO P: Atom Z5xx (Bonnell), family 06 model 1c stepping 2. Without
++		# it this CPU stays on its shipped microcode ("ucode_load: couldn't
++		# find microcode" every boot).
++		06-1c-02:6daf066e09d7ee9da6141ffdb6179936a6efa55743398d517a4109f8f7f8d69e
+ 	{
+ 		local parts = [ Match "([^:]*):(.*)" : $(file) ] ;
+ 		ucodeFiles += [ DownloadFile $(parts[1])
 diff --git a/build/jam/packages/Haiku b/build/jam/packages/Haiku
 index 21c5477b9c..2f3b1fcaca 100644
 --- a/build/jam/packages/Haiku

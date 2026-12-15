@@ -46,7 +46,8 @@ grep -iE 'reroll|early wake' /var/log/syslog
 
 | 파일 | 설명 |
 |---|---|
-| `vaio-p-patches.diff` | 위에 설명한 VAIO P 패치를 모두 담은 unified diff입니다. `git diff`로 생성됩니다. |
+| `vaio-p-patches.diff` | 위에 설명한 VAIO P 패치를 모두 담은 unified diff입니다. 패치를 적용한 소스 트리에서 `git diff --cached --binary`로 생성합니다. `--binary`가 없으면 바이너리 파일이 "Binary files ... differ" 한 줄로 바뀌고, `git apply`는 이를 말없이 건너뜁니다. |
+| `check-vaio-p-patches.sh` | 다시 생성한 diff를 커밋하기 전에 실행합니다(아래 참고). 기준 리비전의 깨끗한 worktree에 `git apply --check`를 한 뒤, 그 결과로 `jam -n @nightly-anyboot`을 실행합니다. |
 | `build-vaio-p-iso.sh` | **Linux(amd64)**에서 실행합니다. RenkuOS/Source와 buildtools를 클론하고, 현재 RenkuOS nightly가 빌드된 커밋을 체크아웃해 패치를 적용한 뒤, 32비트 크로스툴체인 빌드와 `jam -q @nightly-anyboot`까지 자동화합니다. |
 | `docker-build-vaio-p-iso.sh` | **macOS**에서 실행하는 래퍼입니다. amd64 Docker 컨테이너(`ubuntu:22.04`, Rosetta 가속, 이름 `vaio-p-builder`)를 준비하고 빌드 전체를 Docker named volume에 둔 채 `build-vaio-p-iso.sh`를 실행한 뒤 ISO를 꺼내옵니다. |
 | `LICENSE` | 이 패치들이 추가한 신규 코드(특히 `sony_ec`, `intel_est` 드라이버)에 적용되는 MIT 라이선스입니다. |
@@ -80,6 +81,18 @@ cd tools/vaio-p
 - `CONTAINER_NAME` (macOS 래퍼 전용) : 빌드 컨테이너 이름입니다. 기본값은 `vaio-p-builder`입니다.
 - `WORK_VOLUME_NAME` (macOS 래퍼 전용) : 소스·툴체인·오브젝트 등 빌드 전체를 담는 Docker named volume입니다. 기본값은 `haiku-vaio-p-work`입니다. macOS 바인드 마운트이면 안 됩니다: 빌드가 파일 타입을 확장 속성으로 읽고 쓰는데, 바인드 마운트(virtiofs)는 이를 지원하지 않습니다.
 - `JOBS` : `configure`/`jam` 병렬 작업 수입니다. 기본값은 `nproc`입니다.
+
+### 다시 생성한 diff를 커밋하기 전에
+
+빌드 컨테이너 안(또는 Linux 빌드 호스트)에서, diff를 만든 RenkuOS/Source 체크아웃과 configure된 출력 디렉터리를 지정해 실행합니다:
+
+```sh
+./check-vaio-p-patches.sh /path/to/renku /path/to/generated.x86_gcc2h <기준-커밋>
+```
+
+`<기준-커밋>`(기본값: 그 체크아웃의 `HEAD`)의 깨끗한 detached worktree에 diff를 적용하고, 거기서 `@nightly-anyboot`을 jam으로 dry run합니다. 작업 트리에만 있고 diff에는 빠진 파일이 있으면 다음 빌드가 아니라 여기서 `don't know how to make <파일>`로 실패합니다. 소스 트리 옆 `vaio-p-packages`에 `build-vaio-p-iso.sh`가 내려받는 패키지가 있어야 합니다. jam이 `PATH`에 없으면 `JAM`을 지정하세요.
+
+Intel 마이크로코드는 이 저장소에 넣지 않습니다. 이미지 빌드가 Intel의 [Intel-Linux-Processor-Microcode-Data-Files](https://github.com/intel/Intel-Linux-Processor-Microcode-Data-Files)에서 고정된 커밋의 파일을 받아 각 파일의 SHA-256을 확인합니다. RenkuOS가 `build/jam/images/definitions/regular`에 둔 목록을 그대로 쓰고, 패치는 여기에 VAIO P의 `06-1c-02`만 더합니다. Intel 라이선스 파일은 마이크로코드 옆에 `LICENSE.intel-ucode`로 설치됩니다.
 
 ### `--distro-compatibility default`를 쓰는 이유
 

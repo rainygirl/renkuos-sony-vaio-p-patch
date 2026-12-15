@@ -46,7 +46,8 @@ grep -iE 'reroll|early wake' /var/log/syslog
 
 | File | Description |
 |---|---|
-| `vaio-p-patches.diff` | Unified diff containing every VAIO P patch. Generated via `git diff HEAD --binary`. |
+| `vaio-p-patches.diff` | Unified diff containing every VAIO P patch. Generated with `git diff --cached --binary` in the patched source tree; without `--binary` a binary file becomes a "Binary files ... differ" line that `git apply` silently skips. |
+| `check-vaio-p-patches.sh` | Run before committing a regenerated diff (see below): `git apply --check` on a clean worktree of the base revision, then `jam -n @nightly-anyboot` on the result. |
 | `build-vaio-p-iso.sh` | Runs on **Linux (amd64)**. Clones RenkuOS/Source and buildtools, checks out the commit the current RenkuOS nightly was built from, applies the patch, builds the 32-bit cross-toolchain, and runs `jam -q @nightly-anyboot`. |
 | `docker-build-vaio-p-iso.sh` | **macOS**-side wrapper. Sets up an amd64 Docker container (`ubuntu:22.04`, Rosetta-accelerated, named `vaio-p-builder`) with the whole build on a Docker named volume, runs `build-vaio-p-iso.sh` inside it, and copies the ISO out. |
 | `LICENSE` | MIT license covering the new code added by these patches (the `sony_ec` and `intel_est` drivers in particular). |
@@ -80,6 +81,18 @@ cd tools/vaio-p
 - `CONTAINER_NAME` (macOS wrapper only) : Build container name. Defaults to `vaio-p-builder`.
 - `WORK_VOLUME_NAME` (macOS wrapper only) : Docker named volume holding the whole build -- source, toolchain and objects. Defaults to `haiku-vaio-p-work`. It must not be a macOS bind mount: the build reads and writes file types as extended attributes, which bind mounts (virtiofs) do not support.
 - `JOBS` : Parallelism for `configure`/`jam`. Defaults to `nproc`.
+
+### Before committing a regenerated diff
+
+Inside the build container (or on the Linux build host), with the RenkuOS/Source checkout the diff was made from and its configured output directory:
+
+```sh
+./check-vaio-p-patches.sh /path/to/renku /path/to/generated.x86_gcc2h <base-commit>
+```
+
+It applies the diff to a clean detached worktree of `<base-commit>` (default: that checkout's `HEAD`) and runs a jam dry run of `@nightly-anyboot` there, so a file that exists only in your working tree -- not in the diff -- fails here with `don't know how to make <file>` instead of in the next build. It needs the packages in `vaio-p-packages` beside the source tree, which `build-vaio-p-iso.sh` downloads. Set `JAM` if jam is not on `PATH`.
+
+Intel microcode is not stored in this repository. The image build downloads it from Intel's [Intel-Linux-Processor-Microcode-Data-Files](https://github.com/intel/Intel-Linux-Processor-Microcode-Data-Files) at a pinned commit and checks each file's SHA-256, through RenkuOS's own list in `build/jam/images/definitions/regular`, to which the patch adds the VAIO P's `06-1c-02`. Intel's license file is installed beside the microcode as `LICENSE.intel-ucode`.
 
 ### Why `--distro-compatibility default`
 
