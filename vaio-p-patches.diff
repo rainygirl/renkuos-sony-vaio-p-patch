@@ -1,8 +1,8 @@
 diff --git a/build/jam/ArchitectureRules b/build/jam/ArchitectureRules
-index 350a865376..e7ba0fdf7d 100644
+index 350a865376..75faa41524 100644
 --- a/build/jam/ArchitectureRules
 +++ b/build/jam/ArchitectureRules
-@@ -39,7 +39,49 @@ rule ArchitectureSetup architecture
+@@ -39,7 +39,64 @@ rule ArchitectureSetup architecture
  		case ppc : archFlags += -mcpu=440fp ;
  		case arm : archFlags += -march=armv7-a -mfloat-abi=hard ;
  		case arm64 : archFlags += -march=armv8-a+crc ;
@@ -29,6 +29,21 @@ index 350a865376..e7ba0fdf7d 100644
 +			# exactly the conservative baseline it always had.
 +			if $(HAIKU_CC_IS_LEGACY_GCC_$(architecture)) != 1 {
 +				archFlags += -march=bonnell ;
++				# RenkuOS vaio-p: -march=bonnell lets gcc keep SSE values
++				# in 16-byte stack slots (movdqa), which assumes every
++				# caller hands over a 16-byte aligned stack. On this
++				# hybrid that does not hold: code that is not built
++				# here (the JavaScriptCore assembly interpreter in
++				# haikuwebkit_x86 calls its C++ slow paths with
++				# esp = 8 mod 16) and anything entered from gcc2-built
++				# code only keeps 4 bytes. Once such a call reaches
++				# libbe, WebPositive died with a general protection
++				# fault on movdqa in BMessage::_SendMessage(). Assume
++				# only the 4 bytes the i386 ABI guarantees: functions
++				# that need more realign their own frame, the rest
++				# are unchanged, and outgoing calls stay 16-byte
++				# aligned (-mpreferred-stack-boundary is untouched).
++				archFlags += -mincoming-stack-boundary=2 ;
 +			} else {
 +				# RenkuOS vaio-p: gcc 2.95.3 predates every named x86
 +				# microarch newer than pentiumpro/i686 (it rejects
@@ -53,7 +68,7 @@ index 350a865376..e7ba0fdf7d 100644
  		case riscv64 : archFlags += -march=rv64gc ;
  	}
  	if $(HAIKU_CC_IS_CLANG_$(architecture)) = 1 {
-@@ -440,8 +482,15 @@ rule KernelArchitectureSetup architecture
+@@ -440,8 +497,15 @@ rule KernelArchitectureSetup architecture
  
  		case x86 :
  			HAIKU_KERNEL_PIC_CCFLAGS = -fno-pic ;
