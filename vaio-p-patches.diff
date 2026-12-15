@@ -9460,6 +9460,22 @@ index 1417f57369..1f65c909fe 100644
  	if (!U_SUCCESS(icuStatus))
  		return B_ERROR;
  
+diff --git a/src/system/libroot/os/arch/x86/system_time_asm.S b/src/system/libroot/os/arch/x86/system_time_asm.S
+index 9b579ea734..e5797500c7 100644
+--- a/src/system/libroot/os/arch/x86/system_time_asm.S
++++ b/src/system/libroot/os/arch/x86/system_time_asm.S
+@@ -55,7 +55,10 @@ FUNCTION_END(system_time)
+ 
+ /* int64 system_time_nsecs(); */
+ FUNCTION(system_time_nsecs):
+-	testb	$0, cv_factor_nsecs_shift
++	/* cmpb, not testb: "testb $0" ANDs with zero, always sets ZF and so
++	   never took the shifted path. Below 1 GHz TSC the shifted factor was
++	   then used unshifted and the clock ran 65536 times too slow. */
++	cmpb	$0, cv_factor_nsecs_shift
+ 	jne		1f
+ 
+ 	/* same algorithm as system_time(), just with a different factor */
 diff --git a/src/system/libroot/posix/musl/string/memmove.c b/src/system/libroot/posix/musl/string/memmove.c
 index 636b4dc859..c50d1a3721 100644
 --- a/src/system/libroot/posix/musl/string/memmove.c
