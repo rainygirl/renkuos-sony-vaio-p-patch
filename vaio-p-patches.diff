@@ -9342,6 +9342,18 @@ index 7c95db650d..988d8c7ed2 100644
  
  private:
  			thread_id			fWriterThread;
+diff --git a/src/system/kernel/vm/vm.cpp b/src/system/kernel/vm/vm.cpp
+index 1dbf5f1da9..88e37be468 100644
+--- a/src/system/kernel/vm/vm.cpp
++++ b/src/system/kernel/vm/vm.cpp
+@@ -1140,6 +1140,7 @@ discard_area_range(VMArea* area, addr_t address, addr_t size)
+ 	VMCache* cache = vm_area_get_locked_cache(area);
+ 	if (cache->areas.First() != area || VMArea::CacheList::GetNext(area) != NULL
+ 		|| !cache->consumers.IsEmpty() || cache->type != CACHE_TYPE_RAM) {
++		vm_area_put_locked_cache(cache);
+ 		return B_OK;
+ 	}
+ 
 diff --git a/src/system/kernel/vm/vm_page_writer.cpp b/src/system/kernel/vm/vm_page_writer.cpp
 index dd81065790..fecb5a9de6 100644
 --- a/src/system/kernel/vm/vm_page_writer.cpp
