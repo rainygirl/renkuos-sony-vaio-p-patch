@@ -1,8 +1,8 @@
 diff --git a/build/jam/ArchitectureRules b/build/jam/ArchitectureRules
-index 350a865376..75faa41524 100644
+index 350a865376..4ddb0ca711 100644
 --- a/build/jam/ArchitectureRules
 +++ b/build/jam/ArchitectureRules
-@@ -39,7 +39,64 @@ rule ArchitectureSetup architecture
+@@ -39,7 +39,58 @@ rule ArchitectureSetup architecture
  		case ppc : archFlags += -mcpu=440fp ;
  		case arm : archFlags += -march=armv7-a -mfloat-abi=hard ;
  		case arm64 : archFlags += -march=armv8-a+crc ;
@@ -45,30 +45,24 @@ index 350a865376..75faa41524 100644
 +				# aligned (-mpreferred-stack-boundary is untouched).
 +				archFlags += -mincoming-stack-boundary=2 ;
 +			} else {
-+				# RenkuOS vaio-p: gcc 2.95.3 predates every named x86
-+				# microarch newer than pentiumpro/i686 (it rejects
-+				# "pentium2"/"pentium3"/"pentium-mmx" outright -- checked
-+				# directly), so this can't name Bonnell the way the
-+				# secondary compiler's branch above does. It can still move
-+				# off the literal original-Pentium (1993) baseline though:
-+				# pentiumpro adds CMOV/FCMOV, which the Atom Z520 this port
-+				# targets has had since it shipped in 2008 (CMOV has been
-+				# universal since the Pentium Pro, 1995) -- and avoiding a
-+				# branch for simple conditionals matters more on an
-+				# in-order core like Bonnell than most places, since a
-+				# mispredict can't be hidden behind other work the way an
-+				# out-of-order core would. The scheduling model this also
-+				# switches on (tuned for P6's out-of-order pipeline) is a
-+				# worse match for Bonnell than the instruction itself is a
-+				# win, but this port targets exactly one piece of
-+				# hardware, confirmed to have CMOV, so there's no
-+				# compatibility reason to still exclude it.
-+				archFlags += -march=pentiumpro ;
++				# RenkuOS vaio-p: x86_gcc2 keeps the original "pentium"
++				# baseline. With -march=pentiumpro gcc 2.95.3 puts its PIC
++				# get-PC thunk at the start of every .gnu.linkonce.t section,
++				# so an inline function starts at offset 4 there. When the
++				# linker discards a duplicate linkonce section it leaves that
++				# addend in the FDE: pc_begin = 4 instead of 0. gcc2's unwinder
++				# (frame.c) only skips FDEs with pc_begin == 0, so it takes the
++				# image's range to start at address 4 and, for any image loaded
++				# below it, finds the wrong object and no FDE. Depending on
++				# where ASLR put the libraries, every C++ exception then ended
++				# in terminate(): pkgman aborted on "nothing to do" and on
++				# errors it should have reported.
++				archFlags += -march=pentium ;
 +			}
  		case riscv64 : archFlags += -march=rv64gc ;
  	}
  	if $(HAIKU_CC_IS_CLANG_$(architecture)) = 1 {
-@@ -440,8 +497,15 @@ rule KernelArchitectureSetup architecture
+@@ -440,8 +491,15 @@ rule KernelArchitectureSetup architecture
  
  		case x86 :
  			HAIKU_KERNEL_PIC_CCFLAGS = -fno-pic ;
@@ -9312,6 +9306,68 @@ index d7bcfafc6f..16675bb659 100644
  	if (partitions.IsEmpty()) {
  		// Say what was being looked for and what was actually there. The
  		// panic puts the tail of the syslog on screen, so this is the only
+diff --git a/src/system/kernel/scheduler/scheduler_cpu.h b/src/system/kernel/scheduler/scheduler_cpu.h
+index 666556036e..374ac97351 100644
+--- a/src/system/kernel/scheduler/scheduler_cpu.h
++++ b/src/system/kernel/scheduler/scheduler_cpu.h
+@@ -141,6 +141,8 @@ public:
+ 	inline				CPUPriorityHeap*	CPUHeap();
+ 
+ 	inline				int32			ThreadCount() const;
++	inline				int32			QueuedThreadCount() const
++											{ return fThreadCount; }
+ 
+ 	inline				void			LockRunQueue();
+ 	inline				void			UnlockRunQueue();
+diff --git a/src/system/kernel/scheduler/scheduler_load.cpp b/src/system/kernel/scheduler/scheduler_load.cpp
+index 5b1985fa04..092eb122bc 100644
+--- a/src/system/kernel/scheduler/scheduler_load.cpp
++++ b/src/system/kernel/scheduler/scheduler_load.cpp
+@@ -6,8 +6,11 @@
+ 
+ #include "scheduler_cpu.h"
+ 
++#include <cpu.h>
+ #include <kernel.h>
+ #include <scheduler_defs.h>
++#include <smp.h>
++#include <thread.h>
+ 
+ 
+ using namespace Scheduler;
+@@ -23,10 +26,28 @@ const static uint64 sCExp[3] = {(uint64)(0.9200444146293232 * kFScale),
+ static void
+ _LoadavgUpdate(void *data, int iteration)
+ {
+-	uint64 threadCount = 0;
+-	for (int i = 0; i < gCoreCount; i++)
+-		threadCount += gCoreEntries[i].ThreadCount();
+-	threadCount--;
++	// Count the threads waiting in the core run queues plus the threads
++	// running on a CPU. CoreEntry::ThreadCount() cannot be used for the
++	// latter: on a single core system (gSingleCore, e.g. one core with
++	// hyper-threading) the idle CPU count is never updated, so it only
++	// returns the queued threads. Subtracting this daemon thread from that
++	// made the unsigned count wrap to 2^64 - 1 whenever the run queue was
++	// empty, and the averages jumped to ~2^32 / kFScale (about 2 million).
++	int64 runnable = 0;
++	for (int32 i = 0; i < gCoreCount; i++)
++		runnable += gCoreEntries[i].QueuedThreadCount();
++	for (int32 i = 0; i < smp_get_num_cpus(); i++) {
++		if (gCPU[i].disabled)
++			continue;
++		Thread* thread = gCPU[i].running_thread;
++		if (thread != NULL && !thread_is_idle_thread(thread))
++			runnable++;
++	}
++	// don't count this daemon thread
++	runnable--;
++	if (runnable < 0)
++		runnable = 0;
++	const uint64 threadCount = runnable;
+ 	for (int i = 0; i < 3; i++) {
+ 		sAverageRunnable.ldavg[i]
+ 			= (sCExp[i] * sAverageRunnable.ldavg[i] + threadCount * kFScale * (kFScale - sCExp[i]))
 diff --git a/src/system/kernel/vm/ModifiedPageQueue.h b/src/system/kernel/vm/ModifiedPageQueue.h
 index 7c95db650d..988d8c7ed2 100644
 --- a/src/system/kernel/vm/ModifiedPageQueue.h
