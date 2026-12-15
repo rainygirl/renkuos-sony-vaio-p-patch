@@ -10,12 +10,17 @@ RenkuOS는 x86_64 이미지를 배포하지만 VAIO P의 Atom Z520은 long mode�
 
 ## 현재 ISO
 
-새로 빌드한 `renku-vaio-p.iso`는 RenkuOS/Source 커밋
-`8484655099aae479b59590d098dfcbf6fdc4d908`을 사용합니다. SHA-256은
-`9680d1a8e948c68cfc34c526eea97cb2ed9399f21dd88e69750f011a26c17363`입니다.
-[GitHub 릴리스에서 다운로드](https://github.com/rainygirl/renkuos-sony-vaio-p-patch/releases/tag/2026.11.06)할 수 있습니다.
-ISO가 QEMU에서 RenkuOS 시작 화면까지 부팅되는 것을 확인했습니다. VAIO 전용
-하드웨어 패치는 실제 VAIO P에서 추가 확인이 필요합니다.
+`renku-vaio-p-current.iso.gz`는 RenkuOS/Source 커밋
+`b70572c9e5d95e85f2125166db3c63f87c041231`에 이 저장소의 패치(libroot 시계 수정까지)를
+적용한 것입니다. [GitHub 릴리스에서 다운로드](https://github.com/rainygirl/renkuos-sony-vaio-p-patch/releases/tag/2026.12.15)한 뒤
+`gunzip`으로 압축을 풀어 USB에 쓰면 됩니다.
+
+- `renku-vaio-p-current.iso.gz` SHA-256: `8a335a845c452546020dcae7b044a44379b528162cb7414f02e3604e125138e7`
+- `renku-vaio-p-current.iso` (압축 해제 후) SHA-256: `129b42ea3b3bd2dc8c356380cdcd83dd4a2a900a53d1243841c66601858105b8`
+
+VAIO P와 같은 CPU로 설정한 QEMU(`qemu-system-i386 -cpu n270`)에서 확인했습니다.
+데스크톱까지 부팅되고, Atom 마이크로코드를 읽고, `MADV_FREE` 커널 테스트를
+통과하며, WebPositive에서 자바스크립트 타이머가 크래시 없이 동작합니다.
 
 ## 전원을 켤 때 반복 재부팅은 정상입니다
 
