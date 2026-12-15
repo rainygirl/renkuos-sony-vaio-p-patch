@@ -11,12 +11,12 @@ RenkuOS는 x86_64 이미지를 배포하지만 VAIO P의 Atom Z520은 long mode�
 ## 현재 ISO
 
 `renku-vaio-p-current.iso.gz`는 RenkuOS/Source 커밋
-`b70572c9e5d95e85f2125166db3c63f87c041231`에 이 저장소의 패치(libroot 시계 수정까지)를
-적용한 것입니다. [GitHub 릴리스에서 다운로드](https://github.com/rainygirl/renkuos-sony-vaio-p-patch/releases/tag/2026.12.15)한 뒤
+`b70572c9e5d95e85f2125166db3c63f87c041231`에 이 저장소의 패치(기본 비디오 입력 수정까지)를
+적용한 것입니다. [GitHub 릴리스에서 다운로드](https://github.com/rainygirl/renkuos-sony-vaio-p-patch/releases/tag/2026.12.15-2)한 뒤
 `gunzip`으로 압축을 풀어 USB에 쓰면 됩니다.
 
-- `renku-vaio-p-current.iso.gz` SHA-256: `8a335a845c452546020dcae7b044a44379b528162cb7414f02e3604e125138e7`
-- `renku-vaio-p-current.iso` (압축 해제 후) SHA-256: `129b42ea3b3bd2dc8c356380cdcd83dd4a2a900a53d1243841c66601858105b8`
+- `renku-vaio-p-current.iso.gz` SHA-256: `7c2123c949304b35eeaaf230f64377fe0d4de0b0021fa7806a4e8f65a76b09d3`
+- `renku-vaio-p-current.iso` (압축 해제 후) SHA-256: `03e0af7e1e8bc020b233649c4fdb8931c38680722cb7491bfc275c0e7373052c`
 
 VAIO P와 같은 CPU로 설정한 QEMU(`qemu-system-i386 -cpu n270`)에서 확인했습니다.
 데스크톱까지 부팅되고, Atom 마이크로코드를 읽고, `MADV_FREE` 커널 테스트를

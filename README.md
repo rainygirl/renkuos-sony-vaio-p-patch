@@ -12,11 +12,11 @@ RenkuOS publishes x86_64 images, which the VAIO P cannot run: its Atom Z520 has 
 
 `renku-vaio-p-current.iso.gz` is RenkuOS/Source commit
 `b70572c9e5d95e85f2125166db3c63f87c041231` with the patches in this repository
-(through the libroot clock fix). [Download it from the GitHub release](https://github.com/rainygirl/renkuos-sony-vaio-p-patch/releases/tag/2026.12.15)
+(through the default video input fix). [Download it from the GitHub release](https://github.com/rainygirl/renkuos-sony-vaio-p-patch/releases/tag/2026.12.15-2)
 and unpack it with `gunzip` before writing it to a USB stick.
 
-- `renku-vaio-p-current.iso.gz` SHA-256: `8a335a845c452546020dcae7b044a44379b528162cb7414f02e3604e125138e7`
-- `renku-vaio-p-current.iso` (unpacked) SHA-256: `129b42ea3b3bd2dc8c356380cdcd83dd4a2a900a53d1243841c66601858105b8`
+- `renku-vaio-p-current.iso.gz` SHA-256: `7c2123c949304b35eeaaf230f64377fe0d4de0b0021fa7806a4e8f65a76b09d3`
+- `renku-vaio-p-current.iso` (unpacked) SHA-256: `03e0af7e1e8bc020b233649c4fdb8931c38680722cb7491bfc275c0e7373052c`
 
 The ISO was tested in QEMU with the VAIO P's CPU (`qemu-system-i386 -cpu n270`):
 it boots to the desktop, loads the Atom microcode, passes the `MADV_FREE`
