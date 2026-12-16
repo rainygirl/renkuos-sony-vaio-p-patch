@@ -278,9 +278,16 @@ log "Fetching packages the image injects as plain files"
 # directly, looking for them in vaio-p-packages beside the source tree. They are
 # not in the x86_gcc2 repository definition, so the build cannot fetch them
 # itself and fails with "don't know how to make <file>" without them. Keep this
-# list in step with vaioPExtraPackages and vaioPVideoPackages there.
+# list in step with vaioPExtraPackages, vaioPVideoPackages and
+# vaioPCaRootPackages there.
 #
 # Each entry is "<base URL> <file> [<sha256>]". vim_x86 comes from HaikuPorts.
+# So does ca_root_certificates: the x86_gcc2 build-packages snapshot still
+# lists 2026_07_16, and that snapshot is keyed by the repository definition's
+# checksum, so the image takes the current HaikuPorts bundle instead. It is the
+# system's TLS trust store, so it is pinned by hash; when HaikuPorts replaces
+# it, take the new file's SHA-256 from the repository's package checksum
+# (package_repo list -v on its repo file) and update both lists.
 # The rest are WebPositive's HTML5 video with H.264 on the GMA500
 # (github.com/rainygirl/renkuos-webpositive-msvdx), from pkgman.rainygirl.com's
 # x86_gcc2-webpositive repository; those are ours, so they are pinned by hash.
@@ -289,6 +296,7 @@ HAIKUPORTS_URL="https://eu.hpkg.haiku-os.org/haikuports/master/x86_gcc2/current/
 VIDEO_URL="https://pkgman.rainygirl.com/x86_gcc2-webpositive/packages"
 EXTRA_PACKAGES=(
 	"$HAIKUPORTS_URL vim_x86-9.1.1618-1-x86_gcc2.hpkg"
+	"$HAIKUPORTS_URL ca_root_certificates-2026_10_20-1-any.hpkg cc29990aa003be971eefbc44a3c64096d4edad71ae6928a85c6876265ba3061c"
 	"$VIDEO_URL haikuwebkit_x86-1.9.19-22-x86_gcc2.hpkg d539311952e81e2c993c8bc62ecac133f573dd42cdcc5a2fbe09577e9e223eab"
 	"$VIDEO_URL msvdx_media_x86-1.0.0-1-x86_gcc2.hpkg ef8a52c4c47cfc7c8a0ab0c461e4fc186bc09e9f8a915440161c76a32d64fc2f"
 	"$VIDEO_URL msvdx_firmware-0.30-1-any.hpkg 72544ce1fc6a4abb9b09ccde6e3f8c708857c1a6bb947994ac23832812bcb6b6"
@@ -317,6 +325,23 @@ for entry in "${EXTRA_PACKAGES[@]}"; do
 		die "$package downloaded, but its SHA-256 is not the pinned one"
 	fi
 	mv "$target.part" "$target"
+done
+
+# The CA bundle's version is its Mozilla snapshot date. A pinned one quietly
+# ages: warn once it is more than about six months old, so it gets bumped.
+for entry in "${EXTRA_PACKAGES[@]}"; do
+	read -r _ package _ <<<"$entry"
+	case "$package" in
+		ca_root_certificates-*)
+			bundle_date="$(sed -E 's/^ca_root_certificates-([0-9]{4})_([0-9]{2})_([0-9]{2})-.*/\1-\2-\3/' <<<"$package")"
+			bundle_epoch="$(date -u -d "$bundle_date" +%s 2>/dev/null)" || continue
+			bundle_age_days=$(( ($(date -u +%s) - bundle_epoch) / 86400 ))
+			if [ "$bundle_age_days" -gt 183 ]; then
+				printf '\n\033[1;33mWARNING:\033[0m %s is %s days old; check HaikuPorts for a newer ca_root_certificates\n' \
+					"$package" "$bundle_age_days" >&2
+			fi
+			;;
+	esac
 done
 
 # Packages built here and kept in this repository, next to their patches:

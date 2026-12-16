@@ -150,7 +150,7 @@ index ea7e15d9e5..3376e6ffbe 100644
  				;
  			AddHaikuImageSourcePackages
  				nano
-@@ -199,6 +241,81 @@ rule DefineDefaultBuildProfiles
+@@ -199,6 +241,96 @@ rule DefineDefaultBuildProfiles
  
  			AddOptionalHaikuImagePackages Development Git ;
  
@@ -210,6 +210,19 @@ index ea7e15d9e5..3376e6ffbe 100644
 +			SEARCH on $(vaioPWpaSupplicantPackages)
 +				= [ FDirName $(HAIKU_TOP) .. vaio-p-packages ] ;
 +
++			# A newer CA bundle than the x86_gcc2 build-packages snapshot
++			# carries (2026_07_16). That snapshot is keyed by the repository
++			# definition's checksum, so the version cannot be bumped there;
++			# instead build-vaio-p-iso.sh fetches the current HaikuPorts
++			# package (pinned by hash) and it goes in here. openssl3 requires
++			# ca_root_certificates, and going through
++			# AddPackageFilesToHaikuImage lets the dependency resolution see
++			# this one, so the snapshot's older copy is not added beside it.
++			local vaioPCaRootPackages =
++				ca_root_certificates-2026_10_20-1-any.hpkg ;
++			SEARCH on $(vaioPCaRootPackages)
++				= [ FDirName $(HAIKU_TOP) .. vaio-p-packages ] ;
++
 +			# And only for a build that actually has an x86_gcc2 secondary
 +			# architecture. Every file here is an x86_gcc2 package: the
 +			# repository packages above are already gated behind gcc2 @{ }@
@@ -224,6 +237,8 @@ index ea7e15d9e5..3376e6ffbe 100644
 +					: $(vaioPVideoPackages) ;
 +				AddPackageFilesToHaikuImage system packages
 +					: $(vaioPWpaSupplicantPackages) ;
++				AddPackageFilesToHaikuImage system packages
++					: $(vaioPCaRootPackages) ;
 +			} else {
 +				Echo "vaio-p: skipping the x86_gcc2 package injection,"
 +					"HAIKU_PACKAGING_ARCHS is $(HAIKU_PACKAGING_ARCHS)" ;

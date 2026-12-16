@@ -142,6 +142,15 @@ WebPositive에서 YouTube를 포함한 HTML5 비디오가 재생되고, H.264는
 [haiku-webpositive-msvdx](https://github.com/rainygirl/renkuos-webpositive-msvdx).
 WebPositive 환경변수 `MSVDX_MEDIA=0`은 소프트웨어 디코딩을 강제합니다.
 
+## CA 인증서
+
+이미지가 기반으로 하는 x86_gcc2 build-packages 스냅샷은 `ca_root_certificates`
+2026_07_16에 고정되어 있고, 이 스냅샷은 여기서 올릴 수 없습니다. 그래서 ISO에는
+HaikuPorts의 현재 번들 `ca_root_certificates-2026_10_20-1-any.hpkg`가 들어갑니다.
+`build-vaio-p-iso.sh`가 내려받아 고정된 SHA-256과 대조합니다. 고정된 번들이 약
+6개월보다 오래되면 빌드가 경고합니다. 그때는 `build-vaio-p-iso.sh`의 파일 이름과
+해시, 그리고 diff의 `vaioPCaRootPackages` 파일 이름을 바꾸세요.
+
 ## 빌드 후 확인
 
 빌드 자체는 소스 검증일 뿐이며, 실제 검증은 실기기에서만 가능합니다: USB로 ACPI를 켜고 Safe Mode 없이 부팅 -> 내장 디스크에 설치 (DriveSetup으로 Intel 파티션 맵 + BFS 파티션을 먼저 만든 뒤 설치) -> 재부팅까지 확인해야 합니다.

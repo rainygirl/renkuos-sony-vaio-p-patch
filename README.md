@@ -143,6 +143,17 @@ together. Source and notes:
 [haiku-webpositive-msvdx](https://github.com/rainygirl/renkuos-webpositive-msvdx).
 `MSVDX_MEDIA=0` in WebPositive's environment forces software decoding.
 
+## CA certificates
+
+The x86_gcc2 build-packages snapshot the image is built against pins
+`ca_root_certificates` 2026_07_16, and that snapshot cannot be bumped from
+here. The ISO carries the current HaikuPorts bundle instead,
+`ca_root_certificates-2026_10_20-1-any.hpkg`, which `build-vaio-p-iso.sh`
+downloads and checks against a pinned SHA-256. The build warns once the
+pinned bundle is more than about six months old; then update the file name and
+hash in `build-vaio-p-iso.sh` and the file name in the diff's
+`vaioPCaRootPackages`.
+
 ## After building
 
 A successful build only verifies the source compiles — real verification requires the actual hardware: boot from USB with ACPI on and no Safe Mode, install to the internal disk (create an Intel partition map + BFS partition in DriveSetup first, then install), then confirm it survives a reboot.
