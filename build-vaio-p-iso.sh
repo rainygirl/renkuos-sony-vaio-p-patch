@@ -55,6 +55,11 @@
 #                        building and installing a new image. Nothing is
 #                        copied out then; the build directory is printed
 #                        instead.
+#   SPACE_WARN_GB        Warn when the work directory's filesystem has less
+#                        free than this. Default: 10.
+#   SPACE_MIN_GB         Stop when it has less free than this (a full build
+#                        needs several GB more, and a full disk fails it
+#                        midway). Default: 3. SKIP_SPACE_CHECK=1 skips both.
 
 set -euo pipefail
 
@@ -70,6 +75,27 @@ RENKU_REPO="https://github.com/RenkuOS/Source.git"
 log() { printf '\n\033[1;34m==>\033[0m %s\n' "$*"; }
 die() { printf '\n\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 
+# Free space on the filesystem holding $1: warn under SPACE_WARN_GB, stop under
+# SPACE_MIN_GB. In the Docker setup every container shares one VM disk, so
+# space taken anywhere (another container, /tmp leftovers) counts here.
+check_free_space() {
+	[ "${SKIP_SPACE_CHECK:-0}" = "1" ] && return 0
+	local kb mb
+	kb="$(df -Pk "$1" 2>/dev/null | awk 'NR==2 {print $4}')"
+	[ -n "$kb" ] || return 0
+	mb=$((kb / 1024))
+	if [ "$mb" -lt $((${SPACE_MIN_GB:-3} * 1024)) ]; then
+		die "only $((mb / 1024)) GB free under $1 (minimum ${SPACE_MIN_GB:-3} GB)." \
+			"Find what to free with: du -xh --max-depth=3 $1 | sort -h | tail -30" \
+			"(and, with Docker: docker system df). SKIP_SPACE_CHECK=1 overrides."
+	fi
+	if [ "$mb" -lt $((${SPACE_WARN_GB:-10} * 1024)) ]; then
+		printf '\n\033[1;33mWARNING:\033[0m only %s GB free under %s (under %s GB);' \
+			"$((mb / 1024))" "$1" "${SPACE_WARN_GB:-10}" >&2
+		printf ' see du -xh --max-depth=3 %s | sort -h | tail -30\n' "$1" >&2
+	fi
+}
+
 if [ "$(uname -s)" != "Linux" ]; then
 	die "this script must run on Linux (the legacy x86_gcc2 cross-compiler" \
 		"cannot be built on macOS — use docker-build-vaio-p-iso.sh instead)"
@@ -77,6 +103,7 @@ fi
 
 mkdir -p "$WORK_DIR"
 cd "$WORK_DIR"
+check_free_space "$WORK_DIR"
 
 # ---------------------------------------------------------------------------
 log "Checking build dependencies"
@@ -330,6 +357,7 @@ else
 	if xattr_works "$XATTR_OUTPUT_DIR"; then
 		GENDIR="$XATTR_OUTPUT_DIR/generated.x86_gcc2h"
 		log "$WORK_DIR cannot hold extended attributes; building in $GENDIR instead"
+		check_free_space "$XATTR_OUTPUT_DIR"
 	else
 		die "neither $WORK_DIR nor $XATTR_OUTPUT_DIR supports extended" \
 			"attributes." \

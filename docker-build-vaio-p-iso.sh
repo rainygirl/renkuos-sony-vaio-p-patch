@@ -21,7 +21,7 @@
 # Environment variables (forwarded to build-vaio-p-iso.sh inside the
 # container, see that script's header for details):
 #   SKIP_CROSS_TOOLS, RENKU_REF, DISTRO_COMPATIBILITY, IMAGE_LABEL, JOBS,
-#   JAM_TARGET
+#   JAM_TARGET, SPACE_WARN_GB, SPACE_MIN_GB, SKIP_SPACE_CHECK
 # and, for this wrapper only:
 #   CONTAINER_NAME       Build container name. Default: vaio-p-builder.
 #   WORK_VOLUME_NAME     Docker volume holding the whole build. Default:
@@ -116,6 +116,9 @@ docker exec \
 	${IMAGE_LABEL:+-e IMAGE_LABEL="$IMAGE_LABEL"} \
 	${JOBS:+-e JOBS="$JOBS"} \
 	${JAM_TARGET:+-e JAM_TARGET="$JAM_TARGET"} \
+	${SPACE_WARN_GB:+-e SPACE_WARN_GB="$SPACE_WARN_GB"} \
+	${SPACE_MIN_GB:+-e SPACE_MIN_GB="$SPACE_MIN_GB"} \
+	${SKIP_SPACE_CHECK:+-e SKIP_SPACE_CHECK="$SKIP_SPACE_CHECK"} \
 	"$CONTAINER_NAME" \
 	"$WORK_MOUNT/tools/build-vaio-p-iso.sh" \
 	"$WORK_MOUNT/work" \
