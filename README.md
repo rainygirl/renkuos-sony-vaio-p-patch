@@ -12,15 +12,18 @@ RenkuOS publishes x86_64 images, which the VAIO P cannot run: its Atom Z520 has 
 
 `renku-vaio-p-current.iso.gz` is RenkuOS/Source commit
 `b70572c9e5d95e85f2125166db3c63f87c041231` with the patches in this repository
-(through the default video input fix). [Download it from the GitHub release](https://github.com/rainygirl/renkuos-sony-vaio-p-patch/releases/tag/2026.12.15-2)
+(through the Wi-Fi rejoin fix) and the patched wpa_supplicant from
+[`wpa_supplicant/`](wpa_supplicant/). [Download it from the GitHub release](https://github.com/rainygirl/renkuos-sony-vaio-p-patch/releases/tag/2026.12.16-1)
 and unpack it with `gunzip` before writing it to a USB stick.
 
-- `renku-vaio-p-current.iso.gz` SHA-256: `7c2123c949304b35eeaaf230f64377fe0d4de0b0021fa7806a4e8f65a76b09d3`
-- `renku-vaio-p-current.iso` (unpacked) SHA-256: `03e0af7e1e8bc020b233649c4fdb8931c38680722cb7491bfc275c0e7373052c`
+- `renku-vaio-p-current.iso.gz` SHA-256: `6556d8929324443066a67fbf8e1dda6be02ad9f09685efcbb9d0648ca3b2ff14`
+- `renku-vaio-p-current.iso` (unpacked) SHA-256: `5a801a1097af99fcf738417aa64e267a6c2af389156a5f8b663bc2db87cb0f91`
 
 The ISO was tested in QEMU with the VAIO P's CPU (`qemu-system-i386 -cpu n270`):
-it boots to the desktop, loads the Atom microcode, passes the `MADV_FREE`
-kernel test, and WebPositive runs JavaScript timers without crashing.
+it boots to the desktop, HTTPS works (`pkgman refresh` of the three HTTPS
+repositories), net_server and the patched wpa_supplicant run, and no crash
+report is written. The Wi-Fi changes themselves need the VAIO P's Atheros card
+and were not exercised in the VM.
 
 ## Repeated reboots at power-on are expected
 
