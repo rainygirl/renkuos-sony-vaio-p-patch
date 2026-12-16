@@ -423,7 +423,7 @@ index 4be0934ed6..6cfc85bbf3 100644
  
  ## colorspace transforms sources
 diff --git a/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCCamDevice.cpp b/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCCamDevice.cpp
-index 13987ee472..7495951e2f 100644
+index 2cdfa86e55..c3bd87bcb7 100644
 --- a/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCCamDevice.cpp
 +++ b/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCCamDevice.cpp
 @@ -72,6 +72,7 @@ UVCCamDevice::UVCCamDevice(CamDeviceAddon& _addon, BUSBDevice* _device)
@@ -734,27 +734,57 @@ index 9b60f38bfb..1113673319 100644
  			int					fWBTempAuto;
  			int					fWBCompAuto;
 diff --git a/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCDeframer.cpp b/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCDeframer.cpp
-index de84f3840c..50101e4dce 100644
+index 49a6651296..2ce4dd7b43 100644
 --- a/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCDeframer.cpp
 +++ b/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCDeframer.cpp
-@@ -19,7 +19,9 @@
+@@ -14,15 +14,14 @@
+ 
+ 
+ #define MAX_TAG_LEN CAMDEFRAMER_MAX_TAG_LEN
+-static const int32 kMaxQueuedFrames = 2;
+ 
+ 
  UVCDeframer::UVCDeframer(CamDevice* device)
  	: CamDeframer(device),
  	fFrameCount(0),
--	fID(0)
-+	fID(0),
+ 	fID(0),
+-	fSynced(false),
+-	fFrameBroken(false)
 +	fLastPacketFID(-1),
 +	fResyncCount(0)
  {
+ 	uvc_sof_order_reset(&fSOFOrder);
+ }
+@@ -33,81 +32,175 @@ UVCDeframer::~UVCDeframer()
  }
  
-@@ -29,39 +31,172 @@ UVCDeframer::~UVCDeframer()
- }
  
- 
+-ssize_t
+-UVCDeframer::Write(const void* buffer, size_t size)
 +void
 +UVCDeframer::_EmitCurrentFrame()
-+{
+ {
+-	const uint8* buf = (const uint8*)buffer;
+-
+-	uvc_payload_header header;
+-	if (!uvc_parse_payload_header(buf, size, &header))
+-		return size;
+-
+-	// A changed frame ID means that the previous frame is complete.
+-	if (header.frameID != fID) {
+-		_FinishFrame();
+-		fID = header.frameID;
+-	}
+-
+-	// Swapped transfers show as a step back of the camera's SOF counter.
+-	if (header.error
+-		|| (header.hasSOF && !uvc_sof_in_order(&fSOFOrder, header.sof)))
+-		fFrameBroken = true;
+-
+-	size_t payloadSize = size - header.length;
+-	if (payloadSize > 0 && !fFrameBroken) {
+-		fInputBuffer.WriteAt(fInputBuffer.BufferLength(), &buf[header.length],
+-			payloadSize);
 +	fFrameCount++;
 +	const uint8* buf = (uint8*)fInputBuffer.Buffer();
 +	fCurrentFrame->Write(buf, fInputBuffer.BufferLength());
@@ -770,8 +800,12 @@ index de84f3840c..50101e4dce 100644
 +		// into a frequent one.
 +		BAutolock l(fLocker);
 +		fFrames.AddItem(fCurrentFrame);
-+	}
-+
+ 	}
+ 
+-	if (header.endOfFrame)
+-		_FinishFrame();
+-
+-	return size;
 +	release_sem(fFrameSem);
 +	fCurrentFrame = NULL;
 +
@@ -784,35 +818,42 @@ index de84f3840c..50101e4dce 100644
 +	// ramp-up) and never anything newer.
 +	fInputBuffer.SetSize(0);
 +	fInputBuffer.Seek(0, SEEK_SET);
-+}
-+
-+
- ssize_t
- UVCDeframer::Write(const void* buffer, size_t size)
+ }
+ 
+ 
+-/*!	Hands the collected payloads over as one frame and starts a new one.
+-	The first frame after the start is dropped, it usually begins in the middle,
+-	and so is a frame the camera marked as broken.
+-*/
+-void
+-UVCDeframer::_FinishFrame()
++ssize_t
++UVCDeframer::Write(const void* buffer, size_t size)
  {
- 	const uint8* buf = (const uint8*)buffer;
-+
+-	size_t length = fInputBuffer.BufferLength();
+-	const void* data = fInputBuffer.Buffer();
+-
+-	bool usable = uvc_frame_usable(length, fFrameBroken);
+-	fFrameBroken = false;
+-	if (!usable) {
+-		fInputBuffer.SetSize(0);
+-		return;
+-	}
++	const uint8* buf = (const uint8*)buffer;
+ 
+-	if (!fSynced) {
+-		fSynced = true;
+-		fInputBuffer.SetSize(0);
+-		return;
 +	if (size < 2 || size < (size_t)buf[0]) {
 +		// Malformed packet (shorter than its own declared header length) --
 +		// nothing usable in it, and indexing buf[0]/buf[1] below would be
 +		// out of bounds.
 +		return size;
-+	}
-+
- 	int payloadSize = size - buf[0]; // total length - header length
--	
--	// This packet is just a header
--	if (size == buf[0])
--		return 0;
--	
--	// Allocate frame
--	if (!fCurrentFrame) {
--		BAutolock l(fLocker);
--		if (fFrames.CountItems() < MAXFRAMEBUF)
--			fCurrentFrame = AllocFrame();
--		else {
--			printf("Dropped %ld bytes. Too many queued frames.)\n", size);
--			return size;
+ 	}
+ 
+-	BAutolock l(fLocker);
++	int payloadSize = size - buf[0]; // total length - header length
 +	const uint8* payload = &buf[buf[0]];
 +
 +	// For fixed-size (uncompressed) formats, frame the stream on the
@@ -887,7 +928,7 @@ index de84f3840c..50101e4dce 100644
 +		if (payloadSize > 0) {
 +			if (!fCurrentFrame) {
 +				BAutolock l(fLocker);
-+				if (fFrames.CountItems() < MAXFRAMEBUF)
++				if (fFrames.CountItems() < CAMDEFRAMER_MAX_QUEUED_FRAMES)
 +					fCurrentFrame = AllocFrame();
 +				else {
 +					printf("Dropped %ld bytes. Too many queued frames.)\n",
@@ -907,16 +948,15 @@ index de84f3840c..50101e4dce 100644
 +				fInputBuffer.SetSize(0);
 +				fInputBuffer.Seek(0, SEEK_SET);
 +			}
- 		}
++		}
 +		return size;
- 	}
--	
--	// Write payload to buffer
--	fInputBuffer.Write(&buf[buf[0]], payloadSize);
--	
--	// If end of frame add frame to list of frames
--	if ((buf[1] & 2) || (buf[1] & 1) != fID) {
-+
++	}
+ 
+-	// A video stream is only useful live: when the consumer is behind, the
+-	// oldest frame goes, not the new one.
+-	while (fFrames.CountItems() >= kMaxQueuedFrames) {
+-		delete (CamFrame*)fFrames.RemoveItem((int32)0);
+-		acquire_sem_etc(fFrameSem, 1, B_RELATIVE_TIMEOUT, 0);
 +	// Compressed/unknown-size path: FID/EOF is all there is to go on.
 +	// Per the UVC spec, a header-only (zero-payload) packet with the EOF
 +	// bit set is a valid way for a camera to terminate a frame -- so this
@@ -924,7 +964,7 @@ index de84f3840c..50101e4dce 100644
 +	if (payloadSize > 0) {
 +		if (!fCurrentFrame) {
 +			BAutolock l(fLocker);
-+			if (fFrames.CountItems() < MAXFRAMEBUF)
++			if (fFrames.CountItems() < CAMDEFRAMER_MAX_QUEUED_FRAMES)
 +				fCurrentFrame = AllocFrame();
 +			else {
 +				printf("Dropped %ld bytes. Too many queued frames.)\n", size);
@@ -932,32 +972,42 @@ index de84f3840c..50101e4dce 100644
 +			}
 +		}
 +		fInputBuffer.Write(payload, payloadSize);
-+	}
-+
-+	if (fCurrentFrame != NULL && ((buf[1] & 2) || (buf[1] & 1) != fID)) {
- 		fID = buf[1] & 1;
--		fFrameCount++;
--		buf = (uint8*)fInputBuffer.Buffer();
--		fCurrentFrame->Write(buf, fInputBuffer.BufferLength());
--		fFrames.AddItem(fCurrentFrame);
--		release_sem(fFrameSem);
--		fCurrentFrame = NULL;
-+		_EmitCurrentFrame();
  	}
  
- 	return size;
+-	CamFrame* frame = AllocFrame();
+-	if (frame == NULL) {
+-		fInputBuffer.SetSize(0);
+-		return;
++	if (fCurrentFrame != NULL && ((buf[1] & 2) || (buf[1] & 1) != fID)) {
++		fID = buf[1] & 1;
++		_EmitCurrentFrame();
+ 	}
+-	frame->Write(data, length);
+-	fFrames.AddItem(frame);
+-	fFrameCount++;
+-	release_sem(fFrameSem);
+-	fInputBuffer.SetSize(0);
++
++	return size;
+ }
+ 
+ 
 diff --git a/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCDeframer.h b/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCDeframer.h
-index f642bafdc7..0c0c988624 100644
+index 377a9f9844..c482aec44d 100644
 --- a/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCDeframer.h
 +++ b/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCDeframer.h
-@@ -21,10 +21,16 @@ public:
+@@ -22,7 +22,7 @@ public:
  
  private:
  	void						_PrintBuffer(const void* buffer, size_t size);
+-	void						_FinishFrame();
 +	void						_EmitCurrentFrame();
  
  	int32						fFrameCount;
  	int32						fID;
+@@ -30,6 +30,11 @@ private:
+ 	bool						fFrameBroken;
+ 	uvc_sof_order				fSOFOrder;
  	BMallocIO					fInputBuffer;
 +
 +	// Frame-phase resynchronization state for fixed-size (uncompressed)

@@ -8,31 +8,26 @@ English: [`README.md`](README.md) / Italiano: [`README.it.md`](README.it.md)
 
 ## 파일
 
-번호 순서대로 적용합니다. 각 diff는 소스 트리 루트 기준의 일반 `git diff`입니다.
+번호 순서대로 적용합니다. 각 diff는 소스 트리 루트 기준의 일반 `git diff`입니다. `03`과 `05`는 이제 없습니다. RenkuOS `b70572c9e5`에 같은 수정이 이미 들어 있기 때문이며(아래 참고), 나머지 번호는 그대로 둡니다.
 
 | 파일 | 범위 | 내용 |
 |---|---|---|
-| `01-usb_webcam-uvc.diff` | `src/add-ons/media/media-add-ons/usb_webcam/` (파일 7개) | Jamfile에서 UVC를 켜고 UVC 경로를 수정합니다. 핵심 버그: `AcceptVideoFrame()`이 0부터 세는 목록 위치를 1부터 세는 UVC frame index로 보내, 카메라가 호스트가 해석하는 것과 다른 해상도로 스트리밍했습니다. 그 외 수정: bounds clamp를 넣은 YUY2 디코딩, high-bandwidth `wMaxPacketSize` 해석, 고정 stride 패킷 순회, 새 Queue/Wait API를 쓰는 이중 버퍼 캡처, FID 기준 deframing, 오래된 프레임 버리기, 프레임 손실 시 검은 화면 깜빡임 제거, `StopTransfer()` 해제 순서 수정("USB object did not become idle" 패닉), USB 스레드의 `fFrames.AddItem()`에 lock 추가. |
-| `02-usbkit-queued-isochronous.diff` | `usb_raw.cpp`/`.h`, `USBEndpoint.cpp`, `USBKit.h` | 새 ioctl `B_USB_RAW_COMMAND_QUEUE_ISOCHRONOUS`/`WAIT_ISOCHRONOUS`와 `BUSBEndpoint::QueueIsochronous()`/`WaitIsochronous()`를 추가합니다. isochronous 전송 두 개를 동시에 걸어둘 수 있어, 캡처 루프에 장치가 데이터를 흘려보내는 빈틈이 생기지 않습니다. 기존 blocking ioctl은 그대로입니다. **`01`은 이것 없이는 컴파일되지 않습니다.** |
-| `03-ehci-isochronous.diff` | `ehci.cpp`/`.h` | EHCI isochronous 경로의 일반 버그 4개: (1) TLENGTH가 status 비트로 넘침, (2) `fNextStartingFrame` off-by-one으로 생기는 1ms 빈틈, (3) 여러 iTD 중 마지막 것만 unlink하는 use-after-free 패닉, (4) 시작 프레임 선택 경쟁 조건. 빌드 의존성은 아니지만, 없으면 USB 2.0 캡처에서 패닉이 나거나 데이터가 손실됩니다. |
+| `01-usb_webcam-uvc.diff` | `src/add-ons/media/media-add-ons/usb_webcam/` (파일 7개) | Jamfile에서 UVC를 켜고 UVC 경로를 수정합니다. 핵심 버그: `AcceptVideoFrame()`이 0부터 세는 목록 위치를 1부터 세는 UVC frame index로 보내, 카메라가 호스트가 해석하는 것과 다른 해상도로 스트리밍했습니다. 그 외 수정: bounds clamp를 넣은 YUY2 디코딩, high-bandwidth `wMaxPacketSize` 해석, 고정 stride 패킷 순회, 새 Queue/Wait API를 쓰는 이중 버퍼 캡처, FID 기준 deframing, 오래된 프레임 버리기, 프레임 손실 시 검은 화면 깜빡임 제거, `StopTransfer()` 해제 순서 수정("USB object did not become idle" 패닉), USB 스레드의 `fFrames.AddItem()`에 lock 추가. `b70572c9e5`에서는 RenkuOS가 `5f1a56a623`에서 새로 쓴 UVC deframer를 VAIO P에서 쓰는 deframer로 바꿉니다. |
+| `02-usbkit-queued-isochronous.diff` | `usb_raw.cpp`/`.h`, `USBEndpoint.cpp`, `USBKit.h` | 새 ioctl `B_USB_RAW_COMMAND_QUEUE_ISOCHRONOUS`/`WAIT_ISOCHRONOUS`와 `BUSBEndpoint::QueueIsochronous()`/`WaitIsochronous()`를 추가합니다. isochronous 전송 두 개를 동시에 걸어둘 수 있어, 캡처 루프에 장치가 데이터를 흘려보내는 빈틈이 생기지 않습니다. RenkuOS 자체의 isochronous stream ioctl 옆에 추가되며, 그 ioctl과 기존 blocking ioctl은 그대로입니다. **`01`은 이것 없이는 컴파일되지 않습니다.** |
 | `04-codycam.diff` | `src/apps/codycam/VideoConsumer.cpp`/`.h` | CodyCam 표시 수정: 늘리지 않고 letterbox로 표시, producer가 버퍼를 소유할 때 비트맵 3개를 돌려 써서 tearing 경쟁 조건 해결. 다른 diff와 독립입니다. |
-| `05-media-event-looper.diff` | `src/kits/media/MediaEventLooper.cpp` | `ControlLoop()`가 `TimeSource()`를 검사 없이 역참조했습니다. 미디어 서버 종료 중에는 이 값이 NULL이라, 멈추는 웹캠 노드가 `media_addon_server`를 죽이고 오디오 믹서까지 같이 죽었습니다. 일반 버그이며 다른 diff와 독립입니다. |
 | `06-default-video-input.diff` | `src/servers/media/DefaultManager.cpp`/`.h`, `NodeManager.cpp`/`.h`, `src/apps/codycam/CodyCam.cpp`/`.h` | 기본 비디오 입력이 늘 실제로 있는 카메라를 가리키게 합니다. 미디어 서버는 rescan 때, 그것도 기본값이 비어 있을 때만 비디오 입력을 찾았고, 사라진 노드를 잊지 않았습니다. 그래서 카메라 노드가 바뀌면(애드온 재로드, 장치 재인식) 새 노드가 돌고 있어도 미디어 서비스를 다시 시작할 때까지 `BMediaRoster::GetVideoInput()`이 실패했습니다. 이제 사라진 노드는 기본값에서 빠지고, 기본값이 없을 때 `GetVideoInput()`은 살아 있는 첫 물리 비디오 producer를 고릅니다. 기본 오디오 입력이 첫 실제 물리 입력이 되는 것과 같은 규칙이며, Media에서 기본으로 저장한 카메라가 있으면 그 카메라가 우선합니다. CodyCam에는 "Video input" 메뉴가 생겨 살아 있는 카메라 목록(사용 중인 것에 표시)에서 바꿔 고를 수 있습니다. 카메라가 없으면 없다고 표시하고, 나중에 나타난 카메라도 이 메뉴에서 고를 수 있습니다. 전환할 때 CodyCam의 비디오 창 노드는 유지합니다. 이 노드를 해제하면 창이 닫히기 때문입니다. 다른 diff와 독립이며, RenkuOS `d1028141c2` 이후 트리가 필요합니다(아래 참고). |
 
 이 패치들은 `BUSBInterface::SetAlternate()` 수정도 전제로 합니다. 이 수정이 없으면 `EndpointAt()`이 계속 alternate 0의 endpoint를 돌려줘 isochronous 데이터가 전혀 들어오지 않습니다. RenkuOS와 Haiku master에 이미 반영되어 있어 여기에는 넣지 않았습니다.
 
 ## 기준 커밋과 검증
 
-`06`은 나머지 다섯 개보다 나중 것으로, RenkuOS `b70572c9e5`(2026-11-30) 기준 패치 묶음에서 잘라냈습니다. RenkuOS가 `d1028141c2`와 `e95a210256`(2026년 10월)에서 넣은 미디어 서버의 저장된 기본값 fallback 코드 위에 만든 것이라, 아래의 예전 트리에는 적용되지 않습니다. `b70572c9e5`에서 단독 `git apply --check`가 통과하고, 전체 패치 묶음으로 빌드한 이미지를 QEMU에서 대역 카메라로 테스트했습니다. 대역 카메라는 물리 비디오 producer를 한두 개 만드는 테스트용 미디어 애드온과, 자기 노드를 직접 등록하는 앱입니다. 노드가 바뀌어도 기본값이 따라가고, 메뉴로 두 카메라를 오가며, 카메라가 없어도 CodyCam이 실행되어 메뉴를 보여주는 것을 확인했습니다. VAIO P의 실제 카메라로는 테스트하지 않았습니다.
+네 diff 모두 VAIO P 이미지를 빌드하는 Haiku fork인 [RenkuOS](https://github.com/RenkuOS/Source) `b70572c9e5`(2026-11-30) 기준 패치 묶음에서 잘라냈습니다. 그 리비전의 깨끗한 checkout에서 각 파일 단독 `git apply --check`가 통과하고, 네 개를 순서대로 `git apply`해도 성공합니다. 적용 결과 파일은 전체 패치 묶음을 적용했을 때의 같은 파일과 바이트 단위로 같고, 이 네 diff만 적용해 32비트 `x86_gcc2h`로 컴파일하면 `usb_webcam.media_addon`, `CodyCam`, `libdevice.so`, `usb_raw`, `media_server`의 오브젝트 파일이 모두 VAIO P에서 돌고 있는 빌드의 것과 바이트 단위로 같습니다.
 
-이 절의 나머지 내용은 `01`~`05`에 대한 것입니다.
-
-- VAIO P 패치 묶음에서 잘라낸 것이며, 그 기준은 Haiku fork인 [RenkuOS](https://github.com/RenkuOS/Source) `f04d7eb54a`(`hrev60072+55`)입니다.
-- 다음 세 트리에서 각 파일 단독으로 `git apply --check`가 통과하고, 다섯 개를 한꺼번에 `git apply`해도 성공합니다:
-  - RenkuOS `f04d7eb54a`
-  - RenkuOS `68a8443336` (2026-09-17 nightly)
-  - Haiku master `d8655a1bdc` (2026-09-17)
-- RenkuOS `68a8443336`에 다른 VAIO P 패치 없이 이 다섯 diff만 적용한 상태에서, 영향받는 대상이 모두 32비트 `x86_gcc2h`로 컴파일과 링크까지 됩니다: `usb_webcam.media_addon`, `CodyCam`, `libdevice.so`, `libmedia.so`, `usb_raw`, `ehci`.
+- `01`과 `02`는 `b70572c9e5`에 맞게 다시 만들었습니다. RenkuOS가 `5f1a56a623`에서 UVC deframer를 새로 썼고, `usb_raw`와 USB Kit에 자체 isochronous stream ioctl을 넣어서(pull request #594, #595) 예전 버전은 더 이상 적용되지 않았습니다.
+- `03`은 뺐습니다. RenkuOS가 EHCI isochronous 스케줄링을 다시 작업했고(pull request #596과 `ab491009dd`까지의 `ehci:` 커밋), VAIO P에서 돌고 있는 빌드에는 이 diff의 hunk가 하나도 들어 있지 않습니다.
+- `05`는 뺐습니다. RenkuOS `aff0339349`가 같은 수정으로 time source 없이도 event loop가 돌게 합니다.
+- `06`은 바뀌지 않았습니다. RenkuOS가 `d1028141c2`와 `e95a210256`(2026년 10월)에서 넣은 미디어 서버의 저장된 기본값 fallback 코드 위에 만든 것입니다. 전체 패치 묶음으로 빌드한 이미지를 QEMU에서 대역 카메라로 테스트했습니다. 대역 카메라는 물리 비디오 producer를 한두 개 만드는 테스트용 미디어 애드온과, 자기 노드를 직접 등록하는 앱입니다. 노드가 바뀌어도 기본값이 따라가고, 메뉴로 두 카메라를 오가며, 카메라가 없어도 CodyCam이 실행되어 메뉴를 보여주는 것을 확인했습니다.
+- 예전 다섯 개짜리 묶음은 RenkuOS `f04d7eb54a`(`hrev60072+55`) 기준으로 잘라냈고 RenkuOS `68a8443336`과 Haiku master `d8655a1bdc`(2026-09-17)에서 확인했습니다. 이 저장소의 커밋 `deaa354`까지의 기록에 남아 있으며, `b70572c9e5`에는 적용되지 않습니다.
 - 전체 패치 묶음의 일부로 VAIO P에서 개발하고 실행했습니다. 다른 하드웨어에서는 테스트하지 않았습니다.
 
 ```sh

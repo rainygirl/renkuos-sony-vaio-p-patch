@@ -1,10 +1,10 @@
 diff --git a/headers/os/device/USBKit.h b/headers/os/device/USBKit.h
-index 1e82f83f5a..2a7e7e556b 100644
+index cf97dc261b..64342a8160 100644
 --- a/headers/os/device/USBKit.h
 +++ b/headers/os/device/USBKit.h
-@@ -350,6 +350,19 @@ public:
- 										usb_iso_packet_descriptor *packetDescriptors,
- 										uint32 packetCount)	const;
+@@ -386,6 +386,19 @@ public:
+ 										bigtime_t timeout) const;
+ 		status_t					StopIsochronousStream() const;
  
 +		// QueueIsochronous()/WaitIsochronous() split IsochronousTransfer()
 +		// into a non-blocking submit step (returns a request ID) and a
@@ -23,12 +23,12 @@ index 1e82f83f5a..2a7e7e556b 100644
  		// state of an endpoint. They use the control pipe of the device to
  		// send the corresponding requests.
 diff --git a/src/add-ons/kernel/drivers/bus/usb/usb_raw.cpp b/src/add-ons/kernel/drivers/bus/usb/usb_raw.cpp
-index 41eb86a6d7..79769d7fe6 100644
+index f70a9e36c3..cdac5fc8a0 100644
 --- a/src/add-ons/kernel/drivers/bus/usb/usb_raw.cpp
 +++ b/src/add-ons/kernel/drivers/bus/usb/usb_raw.cpp
-@@ -32,6 +32,40 @@
- #define DRIVER_NAME		"usb_raw"
- #define DEVICE_NAME		"bus/usb/raw"
+@@ -38,6 +38,40 @@ struct raw_stream;
+ // and sound on two endpoints of the same device.
+ #define MAX_STREAMS				4
  
 +// Isochronous capture needs 2 requests genuinely in flight at once: EHCI
 +// only avoids a multi-millisecond schedule gap between one isochronous
@@ -67,7 +67,7 @@ index 41eb86a6d7..79769d7fe6 100644
  typedef struct {
  	usb_device			device;
  	mutex				lock;
-@@ -43,6 +77,9 @@ typedef struct {
+@@ -51,6 +85,9 @@ typedef struct {
  	sem_id				notify;
  	status_t			status;
  	size_t				actual_length;
@@ -77,7 +77,7 @@ index 41eb86a6d7..79769d7fe6 100644
  } raw_device;
  
  int32 api_version = B_CUR_DRIVER_API_VERSION;
-@@ -67,6 +104,21 @@ usb_raw_device_added(usb_device newDevice, void **cookie)
+@@ -79,6 +116,22 @@ usb_raw_device_added(usb_device newDevice, void **cookie)
  		return B_NO_MORE_SEMS;
  	}
  
@@ -91,6 +91,7 @@ index 41eb86a6d7..79769d7fe6 100644
 +			mutex_destroy(&device->isoSlotLock);
 +			delete_sem(device->notify);
 +			mutex_destroy(&device->lock);
++			mutex_destroy(&device->stream_lock);
 +			free(device);
 +			return B_NO_MORE_SEMS;
 +		}
@@ -99,9 +100,9 @@ index 41eb86a6d7..79769d7fe6 100644
  	char deviceName[64];
  	memcpy(deviceName, &newDevice, sizeof(usb_device));
  	if (gUSBModule->usb_ioctl('DNAM', deviceName, sizeof(deviceName)) >= B_OK) {
-@@ -236,6 +288,9 @@ usb_raw_free(void *cookie)
- 		mutex_lock(&device->lock);
+@@ -168,6 +221,9 @@ usb_raw_device_removed(void *cookie)
  		mutex_destroy(&device->lock);
+ 		mutex_destroy(&device->stream_lock);
  		delete_sem(device->notify);
 +		mutex_destroy(&device->isoSlotLock);
 +		for (int i = 0; i < USB_RAW_ISO_SLOT_COUNT; i++)
@@ -109,274 +110,39 @@ index 41eb86a6d7..79769d7fe6 100644
  		free(device);
  	}
  
-@@ -276,6 +331,38 @@ usb_raw_callback(void *cookie, status_t status, void *data, size_t actualLength)
+@@ -284,6 +340,9 @@ usb_raw_free(void *cookie)
+ 		mutex_destroy(&device->lock);
+ 		mutex_destroy(&device->stream_lock);
+ 		delete_sem(device->notify);
++		mutex_destroy(&device->isoSlotLock);
++		for (int i = 0; i < USB_RAW_ISO_SLOT_COUNT; i++)
++			delete_sem(device->isoSlots[i].notify);
+ 		free(device);
+ 	}
+ 
+@@ -344,6 +403,18 @@ usb_raw_callback(void *cookie, status_t status, void *data, size_t actualLength)
  }
  
  
-+static status_t
-+usb_raw_status_from_transfer_status(status_t status)
-+{
-+	switch (status) {
-+		case B_OK:
-+			return B_USB_RAW_STATUS_SUCCESS;
-+		case B_TIMED_OUT:
-+			return B_USB_RAW_STATUS_TIMEOUT;
-+		case B_CANCELED:
-+			return B_USB_RAW_STATUS_ABORTED;
-+		case B_DEV_CRC_ERROR:
-+			return B_USB_RAW_STATUS_CRC_ERROR;
-+		case B_DEV_STALLED:
-+			return B_USB_RAW_STATUS_STALLED;
-+		default:
-+			return B_USB_RAW_STATUS_FAILED;
-+	}
-+}
-+
-+
 +static void
 +usb_raw_iso_callback(void *cookie, status_t status, void *data,
 +	size_t actualLength)
 +{
 +	TRACE((DRIVER_NAME": iso_callback()\n"));
 +	iso_slot *slot = (iso_slot *)cookie;
-+	slot->status = usb_raw_status_from_transfer_status(status);
++	slot->status = raw_status_for(status);
 +	slot->actual_length = actualLength;
 +	release_sem(slot->notify);
 +}
 +
 +
- static status_t
- usb_raw_ioctl(void *cookie, uint32 op, void *buffer, size_t length)
- {
-@@ -764,7 +851,6 @@ usb_raw_ioctl(void *cookie, uint32 op, void *buffer, size_t length)
+ //
+ //#pragma mark - isochronous streams
+ //
+@@ -1529,6 +1600,156 @@ usb_raw_ioctl(void *cookie, uint32 op, void *buffer, size_t length)
+ 			break;
+ 		}
  
- 		case B_USB_RAW_COMMAND_INTERRUPT_TRANSFER:
- 		case B_USB_RAW_COMMAND_BULK_TRANSFER:
--		case B_USB_RAW_COMMAND_ISOCHRONOUS_TRANSFER:
- 		{
- 			if (length < sizeof(command.transfer))
- 				return B_BUFFER_OVERFLOW;
-@@ -801,49 +887,23 @@ usb_raw_ioctl(void *cookie, uint32 op, void *buffer, size_t length)
- 				break;
- 			}
- 
--			size_t descriptorsSize = 0;
--			usb_iso_packet_descriptor *packetDescriptors = NULL;
- 			void *transferData = NULL;
--			MemoryDeleter descriptorsDeleter, dataDeleter;
-+			MemoryDeleter dataDeleter;
- 
- 			bool inTransfer = (endpointInfo->descr->endpoint_address
- 				& USB_ENDPOINT_ADDR_DIR_IN) != 0;
--			if (op == B_USB_RAW_COMMAND_ISOCHRONOUS_TRANSFER) {
--				if (length < sizeof(command.isochronous))
--					return B_BUFFER_OVERFLOW;
--
--				descriptorsSize = sizeof(usb_iso_packet_descriptor)
--					* command.isochronous.packet_count;
--				packetDescriptors
--					= (usb_iso_packet_descriptor *)malloc(descriptorsSize);
--				if (packetDescriptors == NULL) {
--					command.transfer.status = B_USB_RAW_STATUS_NO_MEMORY;
--					command.transfer.length = 0;
--					break;
--				}
--				descriptorsDeleter.SetTo(packetDescriptors);
--
--				if (!IS_USER_ADDRESS(command.isochronous.data)
--					|| !IS_USER_ADDRESS(command.isochronous.packet_descriptors)
--					|| user_memcpy(packetDescriptors,
--						command.isochronous.packet_descriptors,
--						descriptorsSize) != B_OK) {
--					return B_BAD_ADDRESS;
--				}
--			} else {
--				transferData = malloc(command.transfer.length);
--				if (transferData == NULL) {
--					command.transfer.status = B_USB_RAW_STATUS_NO_MEMORY;
--					command.transfer.length = 0;
--					break;
--				}
--				dataDeleter.SetTo(transferData);
-+			transferData = malloc(command.transfer.length);
-+			if (transferData == NULL) {
-+				command.transfer.status = B_USB_RAW_STATUS_NO_MEMORY;
-+				command.transfer.length = 0;
-+				break;
-+			}
-+			dataDeleter.SetTo(transferData);
- 
--				if (!IS_USER_ADDRESS(command.transfer.data) || (!inTransfer
--						&& user_memcpy(transferData, command.transfer.data,
--							command.transfer.length) != B_OK)) {
--					return B_BAD_ADDRESS;
--				}
-+			if (!IS_USER_ADDRESS(command.transfer.data) || (!inTransfer
-+					&& user_memcpy(transferData, command.transfer.data,
-+						command.transfer.length) != B_OK)) {
-+				return B_BAD_ADDRESS;
- 			}
- 
- 			status_t status;
-@@ -852,15 +912,10 @@ usb_raw_ioctl(void *cookie, uint32 op, void *buffer, size_t length)
- 				status = gUSBModule->queue_interrupt(endpointInfo->handle,
- 					transferData, command.transfer.length,
- 					usb_raw_callback, device);
--			} else if (op == B_USB_RAW_COMMAND_BULK_TRANSFER) {
-+			} else {
- 				status = gUSBModule->queue_bulk(endpointInfo->handle,
- 					transferData, command.transfer.length,
- 					usb_raw_callback, device);
--			} else {
--				status = gUSBModule->queue_isochronous(endpointInfo->handle,
--					command.isochronous.data, command.isochronous.length,
--					packetDescriptors, command.isochronous.packet_count, NULL,
--					0, usb_raw_callback, device);
- 			}
- 
- 			if (status < B_OK) {
-@@ -882,17 +937,282 @@ usb_raw_ioctl(void *cookie, uint32 op, void *buffer, size_t length)
- 
- 			if (command.transfer.status == B_OK)
- 				status = B_OK;
--			if (op == B_USB_RAW_COMMAND_ISOCHRONOUS_TRANSFER) {
--				if (user_memcpy(command.isochronous.packet_descriptors,
--						packetDescriptors, descriptorsSize) != B_OK) {
--					status = B_BAD_ADDRESS;
-+			if (inTransfer && user_memcpy(command.transfer.data,
-+				transferData, command.transfer.length) != B_OK) {
-+				status = B_BAD_ADDRESS;
-+			}
-+
-+			break;
-+		}
-+
-+		case B_USB_RAW_COMMAND_ISOCHRONOUS_TRANSFER:
-+		{
-+			if (length < sizeof(command.isochronous))
-+				return B_BUFFER_OVERFLOW;
-+
-+			status = B_OK;
-+			const usb_configuration_info *configurationInfo =
-+				gUSBModule->get_configuration(device->device);
-+			if (configurationInfo == NULL) {
-+				command.transfer.status = B_USB_RAW_STATUS_INVALID_CONFIGURATION;
-+				break;
-+			}
-+
-+			if (command.transfer.interface >= configurationInfo->interface_count) {
-+				command.transfer.status = B_USB_RAW_STATUS_INVALID_INTERFACE;
-+				break;
-+			}
-+
-+			const usb_interface_info *interfaceInfo =
-+				configurationInfo->interface[command.transfer.interface].active;
-+			if (interfaceInfo == NULL) {
-+				command.transfer.status = B_USB_RAW_STATUS_ABORTED;
-+				break;
-+			}
-+
-+			if (command.transfer.endpoint >= interfaceInfo->endpoint_count) {
-+				command.transfer.status = B_USB_RAW_STATUS_INVALID_ENDPOINT;
-+				break;
-+			}
-+
-+			const usb_endpoint_info *endpointInfo =
-+				&interfaceInfo->endpoint[command.transfer.endpoint];
-+			if (!endpointInfo->handle) {
-+				command.transfer.status = B_USB_RAW_STATUS_INVALID_ENDPOINT;
-+				break;
-+			}
-+
-+			size_t descriptorsSize = sizeof(usb_iso_packet_descriptor)
-+				* command.isochronous.packet_count;
-+			usb_iso_packet_descriptor *packetDescriptors
-+				= (usb_iso_packet_descriptor *)malloc(descriptorsSize);
-+			if (packetDescriptors == NULL) {
-+				command.transfer.status = B_USB_RAW_STATUS_NO_MEMORY;
-+				command.transfer.length = 0;
-+				break;
-+			}
-+			MemoryDeleter descriptorsDeleter(packetDescriptors);
-+
-+			if (!IS_USER_ADDRESS(command.isochronous.data)
-+				|| !IS_USER_ADDRESS(command.isochronous.packet_descriptors)
-+				|| user_memcpy(packetDescriptors,
-+					command.isochronous.packet_descriptors,
-+					descriptorsSize) != B_OK) {
-+				return B_BAD_ADDRESS;
-+			}
-+
-+			// Claim a completion slot. Held only long enough to find a
-+			// free slot and submit -- NOT across the wait below -- so a
-+			// second thread's ISOCHRONOUS_TRANSFER call can submit its
-+			// own request while this one is still in flight, instead of
-+			// being serialized behind it (see the iso_slot comment near
-+			// its definition for why that matters).
-+			int slotIndex = -1;
-+			mutex_lock(&device->isoSlotLock);
-+			for (int i = 0; i < USB_RAW_ISO_SLOT_COUNT; i++) {
-+				if (!device->isoSlots[i].in_use) {
-+					device->isoSlots[i].in_use = true;
-+					slotIndex = i;
-+					break;
- 				}
--			} else {
--				if (inTransfer && user_memcpy(command.transfer.data,
--					transferData, command.transfer.length) != B_OK) {
--					status = B_BAD_ADDRESS;
-+			}
-+			mutex_unlock(&device->isoSlotLock);
-+
-+			if (slotIndex < 0) {
-+				// Every slot already has a request in flight -- this
-+				// device only expects up to USB_RAW_ISO_SLOT_COUNT
-+				// concurrent isochronous callers.
-+				command.transfer.status = B_USB_RAW_STATUS_FAILED;
-+				command.transfer.length = 0;
-+				break;
-+			}
-+
-+			iso_slot *slot = &device->isoSlots[slotIndex];
-+			status_t status = gUSBModule->queue_isochronous(
-+				endpointInfo->handle, command.isochronous.data,
-+				command.isochronous.length, packetDescriptors,
-+				command.isochronous.packet_count, NULL, 0,
-+				usb_raw_iso_callback, slot);
-+
-+			if (status < B_OK) {
-+				command.transfer.status = B_USB_RAW_STATUS_FAILED;
-+				command.transfer.length = 0;
-+				status = B_OK;
-+				mutex_lock(&device->isoSlotLock);
-+				slot->in_use = false;
-+				mutex_unlock(&device->isoSlotLock);
-+				break;
-+			}
-+
-+			status = acquire_sem_etc(slot->notify, 1, B_KILL_CAN_INTERRUPT, 0);
-+			if (status != B_OK) {
-+				gUSBModule->cancel_queued_transfers(endpointInfo->handle);
-+				acquire_sem(slot->notify);
-+			}
-+
-+			command.transfer.status = slot->status;
-+			command.transfer.length = slot->actual_length;
-+
-+			mutex_lock(&device->isoSlotLock);
-+			slot->in_use = false;
-+			mutex_unlock(&device->isoSlotLock);
-+
-+			if (command.transfer.status == B_OK)
-+				status = B_OK;
-+			if (user_memcpy(command.isochronous.packet_descriptors,
-+					packetDescriptors, descriptorsSize) != B_OK) {
-+				status = B_BAD_ADDRESS;
-+			}
-+
-+			break;
-+		}
-+
 +		case B_USB_RAW_COMMAND_QUEUE_ISOCHRONOUS:
 +		{
 +			if (length < sizeof(command.isochronous))
@@ -440,8 +206,8 @@ index 41eb86a6d7..79769d7fe6 100644
 +					device->isoSlots[i].in_use = true;
 +					slotIndex = i;
 +					break;
- 				}
- 			}
++				}
++			}
 +			mutex_unlock(&device->isoSlotLock);
 +
 +			if (slotIndex < 0) {
@@ -523,19 +289,23 @@ index 41eb86a6d7..79769d7fe6 100644
 +			mutex_lock(&device->isoSlotLock);
 +			slot->in_use = false;
 +			mutex_unlock(&device->isoSlotLock);
- 
- 			break;
- 		}
++
++			break;
++		}
++
+ 		case B_USB_RAW_COMMAND_ISOCHRONOUS_STREAM_START:
+ 		{
+ 			if (length < sizeof(command.stream_start))
 diff --git a/src/add-ons/kernel/drivers/bus/usb/usb_raw.h b/src/add-ons/kernel/drivers/bus/usb/usb_raw.h
-index 9968fa825e..0122e5a55e 100644
+index 52fa80054b..2b2280c56a 100644
 --- a/src/add-ons/kernel/drivers/bus/usb/usb_raw.h
 +++ b/src/add-ons/kernel/drivers/bus/usb/usb_raw.h
-@@ -37,7 +37,26 @@ typedef enum {
- 	B_USB_RAW_COMMAND_CONTROL_TRANSFER = 0x4000,
- 	B_USB_RAW_COMMAND_INTERRUPT_TRANSFER,
- 	B_USB_RAW_COMMAND_BULK_TRANSFER,
--	B_USB_RAW_COMMAND_ISOCHRONOUS_TRANSFER
-+	B_USB_RAW_COMMAND_ISOCHRONOUS_TRANSFER,
+@@ -49,7 +49,26 @@ typedef enum {
+ 		// of them); the _ENDPOINT ones name the endpoint, as a device can
+ 		// stream on several (a camera's video and sound)
+ 	B_USB_RAW_COMMAND_ISOCHRONOUS_STREAM_READ_ENDPOINT,
+-	B_USB_RAW_COMMAND_ISOCHRONOUS_STREAM_STOP_ENDPOINT
++	B_USB_RAW_COMMAND_ISOCHRONOUS_STREAM_STOP_ENDPOINT,
 +
 +	// Submit-then-wait split of ISOCHRONOUS_TRANSFER: QUEUE returns
 +	// immediately with isochronous.request_id identifying the request
@@ -553,12 +323,12 @@ index 9968fa825e..0122e5a55e 100644
 +	// queuing the next guarantees a scheduling gap between every pair of
 +	// submissions, during which an isochronous IN device keeps
 +	// transmitting into microframes nothing was scheduled to receive.
-+	B_USB_RAW_COMMAND_QUEUE_ISOCHRONOUS,
++	B_USB_RAW_COMMAND_QUEUE_ISOCHRONOUS = 0x6000,
 +	B_USB_RAW_COMMAND_WAIT_ISOCHRONOUS
  } usb_raw_command_id;
  
  
-@@ -182,6 +201,10 @@ typedef union {
+@@ -208,6 +227,10 @@ typedef union {
  		size_t							length;
  		usb_iso_packet_descriptor		*packet_descriptors;
  		uint32							packet_count;
@@ -567,13 +337,13 @@ index 9968fa825e..0122e5a55e 100644
 +		// by the plain (submit-and-block) ISOCHRONOUS_TRANSFER.
 +		int32							request_id;
  	} isochronous;
- } usb_raw_command;
  
+ 	struct {
 diff --git a/src/kits/device/USBEndpoint.cpp b/src/kits/device/USBEndpoint.cpp
-index fd0d629f67..c07874ea8d 100644
+index e7707f8f5c..9c62b9c7a4 100644
 --- a/src/kits/device/USBEndpoint.cpp
 +++ b/src/kits/device/USBEndpoint.cpp
-@@ -217,6 +217,61 @@ BUSBEndpoint::IsochronousTransfer(void *data, size_t length,
+@@ -323,6 +323,61 @@ BUSBEndpoint::StopIsochronousStream() const
  }
  
  
