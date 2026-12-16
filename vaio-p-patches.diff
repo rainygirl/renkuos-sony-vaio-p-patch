@@ -2717,7 +2717,7 @@ index cfb55cb999..4263f14231 100644
  	mode &= info.shared_info->dpms_capabilities;
  
 diff --git a/src/add-ons/kernel/drivers/network/wlan/atheroswifi/dev/ath/if_ath.c b/src/add-ons/kernel/drivers/network/wlan/atheroswifi/dev/ath/if_ath.c
-index 3f3670c14f..1f0c0da49e 100644
+index 3f3670c14f..adb9d94645 100644
 --- a/src/add-ons/kernel/drivers/network/wlan/atheroswifi/dev/ath/if_ath.c
 +++ b/src/add-ons/kernel/drivers/network/wlan/atheroswifi/dev/ath/if_ath.c
 @@ -72,6 +72,8 @@
@@ -2729,7 +2729,20 @@ index 3f3670c14f..1f0c0da49e 100644
  #include <net/if.h>
  #include <net/if_var.h>
  #include <net/if_dl.h>
-@@ -2504,6 +2506,148 @@ ath_bmiss_proc(void *arg, int pending)
+@@ -2495,6 +2497,12 @@ ath_bmiss_proc(void *arg, int pending)
+ {
+ 	struct ath_softc *sc = arg;
+ 	uint32_t hangs;
++	/*
++	 * Still set from the previous beacon miss means no beacon from our AP
++	 * has been received since: the receive path clears it on the first
++	 * one (ath_recv_mgmt()). Read it before anything below sets it again.
++	 */
++	int no_beacon_since_last_miss = sc->sc_syncbeacon;
+ 
+ 	DPRINTF(sc, ATH_DEBUG_ANY, "%s: pending %u\n", __func__, pending);
+ 
+@@ -2504,16 +2512,184 @@ ath_bmiss_proc(void *arg, int pending)
  
  	ath_beacon_miss(sc);
  
@@ -2878,16 +2891,43 @@ index 3f3670c14f..1f0c0da49e 100644
  	/*
  	 * Do a reset upon any beacon miss event.
  	 *
-@@ -2516,8 +2660,8 @@ ath_bmiss_proc(void *arg, int pending)
- 		    "bb hang detected (0x%x), resetting\n", hangs);
+ 	 * It may be a non-recognised RX clear hang which needs a reset
+ 	 * to clear.
+ 	 */
++	/*
++	 * A baseband hang is answered with a reset and, as upstream does it, is
++	 * not passed on to net80211 as a beacon miss: the beacons were lost
++	 * because the receiver was stuck, the reset unsticks it, and the AP is
++	 * still there and still has us associated.
++	 *
++	 * This driver used to pass every one of them on. net80211 leaves RUN
++	 * for SCAN after IEEE80211_BMISS_MAX (2) beacon misses with no beacon
++	 * or probe response in between, and the AR9280 here reports rx_clear
++	 * hangs (0x4) about 190 times per boot, in clusters -- so every few
++	 * hours two landed close enough together and the link was dropped
++	 * locally while the AP kept the association. Measured 2026-12-16: the
++	 * drop followed a run of hang resets, and the rejoin that followed was
++	 * refused by the AP with disassociate (8) / deauthenticate (9) for the
++	 * association it still held.
++	 *
++	 * Upstream hides them unconditionally. A hang reported again before any
++	 * beacon from the AP got through is passed on, so that an AP that has
++	 * really gone is still noticed if the hang detector keeps matching (it
++	 * reads a bus signature, and 0x4 is "channel looks busy").
++	 */
+ 	if (ath_hal_gethangstate(sc->sc_ah, 0xff, &hangs) && hangs != 0) {
+ 		ath_reset(sc, ATH_RESET_NOLOSS, HAL_RESET_BBPANIC);
+ 		device_printf(sc->sc_dev,
+-		    "bb hang detected (0x%x), resetting\n", hangs);
++		    "bb hang detected (0x%x), resetting%s\n", hangs,
++		    no_beacon_since_last_miss
++			? " (no beacon since the last one, reporting a beacon miss)"
++			: "");
++		if (no_beacon_since_last_miss)
++			ieee80211_beacon_miss(&sc->sc_ic);
  	} else {
  		ath_reset(sc, ATH_RESET_NOLOSS, HAL_RESET_FORCE_COLD);
--		ieee80211_beacon_miss(&sc->sc_ic);
- 	}
-+	ieee80211_beacon_miss(&sc->sc_ic);
- 
- 	/* Force a beacon resync, in case they've drifted */
- 	sc->sc_syncbeacon = 1;
+ 		ieee80211_beacon_miss(&sc->sc_ic);
 diff --git a/src/add-ons/kernel/drivers/network/wlan/atheroswifi/dev/ath/if_athvar.h b/src/add-ons/kernel/drivers/network/wlan/atheroswifi/dev/ath/if_athvar.h
 index 8302153b47..eb05df258a 100644
 --- a/src/add-ons/kernel/drivers/network/wlan/atheroswifi/dev/ath/if_athvar.h
@@ -7926,10 +7966,20 @@ index 0d086c88c3..268741f7d6 100644
  
  #endif	// AUTOCONFIG_LOOPER_H
 diff --git a/src/servers/net/NetServer.cpp b/src/servers/net/NetServer.cpp
-index db5128655d..4a9a5eb5e0 100644
+index db5128655d..9aa31529a2 100644
 --- a/src/servers/net/NetServer.cpp
 +++ b/src/servers/net/NetServer.cpp
-@@ -236,7 +236,12 @@ NetServer::MessageReceived(BMessage* message)
+@@ -97,7 +97,8 @@ private:
+ 			status_t			_AutoJoinNetwork(const BMessage& message);
+ 			status_t			_JoinNetwork(const BMessage& message,
+ 									const BNetworkAddress* address = NULL,
+-									const char* name = NULL);
++									const char* name = NULL,
++									bool automatic = false);
+ 			void				_RememberNetwork(const BMessage& message);
+ 			status_t			_LeaveNetwork(const BMessage& message);
+ 
+@@ -236,7 +237,12 @@ NetServer::MessageReceived(BMessage* message)
  
  		case kMsgAutoJoinNetwork:
  		{
@@ -7943,7 +7993,16 @@ index db5128655d..4a9a5eb5e0 100644
  			break;
  		}
  
-@@ -944,6 +949,29 @@ NetServer::_HandleDeviceMonitor(BMessage* message)
+@@ -559,7 +565,7 @@ NetServer::_ConfigureInterface(BMessage& message)
+ 		BNetworkDevice device(name);
+ 		if (device.IsWireless() && !device.HasLink()) {
+ 			status_t status = _JoinNetwork(message,
+-				addressStatus == B_OK ? &address : NULL, networkName);
++				addressStatus == B_OK ? &address : NULL, networkName, true);
+ 			if (status != B_OK) {
+ 				fprintf(stderr, "%s: joining network \"%s\" failed: %s\n",
+ 					interface.Name(), networkName, strerror(status));
+@@ -944,6 +950,29 @@ NetServer::_HandleDeviceMonitor(BMessage* message)
  }
  
  
@@ -7973,7 +8032,7 @@ index db5128655d..4a9a5eb5e0 100644
  status_t
  NetServer::_AutoJoinNetwork(const BMessage& message)
  {
-@@ -960,26 +988,57 @@ NetServer::_AutoJoinNetwork(const BMessage& message)
+@@ -960,33 +989,64 @@ NetServer::_AutoJoinNetwork(const BMessage& message)
  	while (fSettings.GetNextNetwork(cookie, networkMessage) == B_OK) {
  		status_t status = B_ERROR;
  		wireless_network network;
@@ -7996,13 +8055,14 @@ index db5128655d..4a9a5eb5e0 100644
  
  		if (status == B_OK) {
  			status = _JoinNetwork(message, mac != NULL ? &link : NULL,
- 				network.name);
+-				network.name);
 -			printf("auto join network \"%s\": %s\n", network.name,
 -				strerror(status));
++				network.name, true);
 +			syslog(LOG_NOTICE, "net_server: auto join \"%s\": %s",
 +				network.name, strerror(status));
-+			if (status == B_OK)
-+				return B_OK;
+ 			if (status == B_OK)
+ 				return B_OK;
 +			continue;
 +		}
 +
@@ -8018,12 +8078,12 @@ index db5128655d..4a9a5eb5e0 100644
 +		// is ever tried, which is exactly what the first version of this
 +		// did on a machine whose first stored network was a hotel's.
 +		if (networkName != NULL && is_network_in_range(device, networkName)) {
-+			status = _JoinNetwork(message, NULL, networkName);
++			status = _JoinNetwork(message, NULL, networkName, true);
 +			syslog(LOG_NOTICE, "net_server: auto join \"%s\" by name (in "
 +				"range, but GetNetwork() did not resolve it): %s",
 +				networkName, strerror(status));
- 			if (status == B_OK)
- 				return B_OK;
++			if (status == B_OK)
++				return B_OK;
 +		} else if (networkName != NULL) {
 +			syslog(LOG_DEBUG, "net_server: auto join: configured network "
 +				"\"%s\" is not in range", networkName);
@@ -8034,6 +8094,32 @@ index db5128655d..4a9a5eb5e0 100644
 +		"networks could be joined", name);
  	return B_NO_INIT;
  }
+ 
+ 
+ status_t
+ NetServer::_JoinNetwork(const BMessage& message, const BNetworkAddress* address,
+-	const char* name)
++	const char* name, bool automatic)
+ {
+ 	const char* deviceName;
+ 	if (message.FindString("device", &deviceName) != B_OK)
+@@ -1118,6 +1178,17 @@ NetServer::_JoinNetwork(const BMessage& message, const BNetworkAddress* address,
+ 		status = join.AddUInt32("authentication", network.authentication_mode);
+ 	if (status == B_OK && password != NULL)
+ 		status = join.AddString("password", password);
++	if (status == B_OK && automatic) {
++		// Nobody asked for this join and nobody may be at the screen. A
++		// supplicant that knows the field (the RenkuOS build) then keeps
++		// retrying on its own when the join times out, instead of dropping
++		// the interface and opening its modal "Incorrect password?" dialog:
++		// that dialog blocks its message loop, so every later join -- the
++		// AutoconfigLooper retries included -- queued behind it unanswered
++		// and the machine stayed offline until someone clicked it away or
++		// rebooted (VAIO P, 2026-12-16). Other supplicants ignore it.
++		status = join.AddBool("automatic", true);
++	}
+ 	if (status != B_OK)
+ 		return status;
  
 diff --git a/src/system/boot/platform/bios_ia32/bios.h b/src/system/boot/platform/bios_ia32/bios.h
 index df0ab58757..461c944179 100644

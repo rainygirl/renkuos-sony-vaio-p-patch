@@ -56,6 +56,7 @@ grep -iE 'reroll|early wake' /var/log/syslog
 | `build-vaio-p-iso.sh` | Runs on **Linux (amd64)**. Clones RenkuOS/Source and buildtools, checks out the commit the current RenkuOS nightly was built from, applies the patch, builds the 32-bit cross-toolchain, and runs `jam -q @nightly-anyboot`. |
 | `docker-build-vaio-p-iso.sh` | **macOS**-side wrapper. Sets up an amd64 Docker container (`ubuntu:22.04`, Rosetta-accelerated, named `vaio-p-builder`) with the whole build on a Docker named volume, runs `build-vaio-p-iso.sh` inside it, and copies the ISO out. |
 | `LICENSE` | MIT license covering the new code added by these patches (the `sony_ec` and `intel_est` drivers in particular). |
+| `wpa_supplicant/` | A patch for Haiku's wpa_supplicant (a separate package, not part of the image build): a join that net_server started by itself no longer ends in a modal password dialog that blocks every later join. Goes with the `NetServer.cpp` change in the diff; see its README for why and how the package is built. |
 
 The legacy `x86_gcc2` cross-compiler requires `-m32` host support, which neither macOS nor arm64 Linux provide -- so it cannot be built directly on macOS, nor in an arm64 container. On macOS, always build through `docker-build-vaio-p-iso.sh`, which runs everything inside an amd64 Linux container and refuses to reuse a container of another architecture.
 

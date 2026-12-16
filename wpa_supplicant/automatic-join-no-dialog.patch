@@ -1,0 +1,43 @@
+diff --git a/wpa_supplicant/wpa_gui-haiku/main_haiku.cpp b/wpa_supplicant/wpa_gui-haiku/main_haiku.cpp
+index 71da911..e97bf55 100644
+--- a/wpa_supplicant/wpa_gui-haiku/main_haiku.cpp
++++ b/wpa_supplicant/wpa_gui-haiku/main_haiku.cpp
+@@ -31,6 +31,8 @@
+ 
+ #include <new>
+ 
++#include <syslog.h>
++
+ extern "C" {
+ #include "utils/includes.h"
+ #include "utils/common.h"
+@@ -830,6 +832,29 @@ void
+ WPASupplicantApp::_FailedToJoin(const wpa_supplicant *interface,
+ 	const BMessage &joinRequest)
+ {
++	bool automatic = false;
++	if (joinRequest.FindBool("automatic", &automatic) == B_OK && automatic) {
++		// RenkuOS: net_server marks the joins nobody asked for -- its auto
++		// join, and its retries after a lost link -- and for those there may
++		// be nobody at the screen. The dialog below is modal and runs in the
++		// application thread, so while it waits for an answer every later
++		// join request queues behind it unprocessed: a machine whose link
++		// dropped while unattended stayed offline until the dialog was
++		// clicked away or it was rebooted. And leaving would stop the
++		// supplicant's own retries as well. So do neither: the network stays
++		// selected and the supplicant keeps trying to connect to it, and
++		// net_server keeps asking. A wrong stored password still gets its
++		// dialog the next time the user joins the network themselves.
++		const char *name = NULL;
++		const char *device = NULL;
++		joinRequest.FindString("name", &name);
++		joinRequest.FindString("device", &device);
++		syslog(LOG_NOTICE, "wpa_supplicant: automatic join of \"%s\" on %s "
++			"not complete after 15 s, still trying (no dialog)",
++			name != NULL ? name : "?", device != NULL ? device : "?");
++		return;
++	}
++
+ 	BMessage leaveRequest = joinRequest;
+ 	leaveRequest.what = kMsgWPALeaveNetwork;
+ 	be_app->PostMessage(&leaveRequest);

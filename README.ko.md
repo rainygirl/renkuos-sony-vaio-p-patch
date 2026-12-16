@@ -56,6 +56,7 @@ grep -iE 'reroll|early wake' /var/log/syslog
 | `build-vaio-p-iso.sh` | **Linux(amd64)**에서 실행합니다. RenkuOS/Source와 buildtools를 클론하고, 현재 RenkuOS nightly가 빌드된 커밋을 체크아웃해 패치를 적용한 뒤, 32비트 크로스툴체인 빌드와 `jam -q @nightly-anyboot`까지 자동화합니다. |
 | `docker-build-vaio-p-iso.sh` | **macOS**에서 실행하는 래퍼입니다. amd64 Docker 컨테이너(`ubuntu:22.04`, Rosetta 가속, 이름 `vaio-p-builder`)를 준비하고 빌드 전체를 Docker named volume에 둔 채 `build-vaio-p-iso.sh`를 실행한 뒤 ISO를 꺼내옵니다. |
 | `LICENSE` | 이 패치들이 추가한 신규 코드(특히 `sony_ec`, `intel_est` 드라이버)에 적용되는 MIT 라이선스입니다. |
+| `wpa_supplicant/` | Haiku wpa_supplicant용 패치입니다(이미지 빌드에 들어가지 않는 별도 패키지). net_server가 스스로 시작한 접속이 실패해도 이후의 모든 접속 요청을 막는 모달 비밀번호 대화상자를 더 이상 띄우지 않습니다. diff의 `NetServer.cpp` 변경과 짝을 이루며, 이유와 패키지 빌드 방법은 그 폴더의 README에 있습니다. |
 
 레거시 `x86_gcc2` 크로스컴파일러는 `-m32` 호스트 지원이 필요한데, macOS와 arm64 Linux 모두 이를 제공하지 않아 macOS에서도, arm64 컨테이너에서도 직접 빌드할 수 없습니다. 그래서 macOS에서는 반드시 `docker-build-vaio-p-iso.sh`를 통해 amd64 Linux 컨테이너 안에서 빌드해야 하며, 래퍼는 다른 아키텍처의 컨테이너를 재사용하지 않도록 확인합니다.
 
