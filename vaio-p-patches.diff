@@ -81,7 +81,7 @@ index 350a865376..4ddb0ca711 100644
  		case x86_64 :
  			# Kernel lives in the top 2GB of the address space, use kernel code
 diff --git a/build/jam/DefaultBuildProfiles b/build/jam/DefaultBuildProfiles
-index ea7e15d9e5..17b488c62f 100644
+index ea7e15d9e5..3376e6ffbe 100644
 --- a/build/jam/DefaultBuildProfiles
 +++ b/build/jam/DefaultBuildProfiles
 @@ -119,6 +119,11 @@ rule DefineDefaultBuildProfiles
@@ -96,7 +96,18 @@ index ea7e15d9e5..17b488c62f 100644
  				}
  			}
  
-@@ -166,7 +171,42 @@ rule DefineDefaultBuildProfiles
+@@ -158,7 +163,9 @@ rule DefineDefaultBuildProfiles
+ 				pe
+ 				sounds_community_default
+ 				vision
+-				wpa_supplicant
++				# On gcc2 the image carries the patched wpa_supplicant
++				# injected below instead of the repository's.
++				!gcc2 @{ wpa_supplicant }@
+ 				# xz_utils can't be built with gcc2, so we install it for
+ 				# primary gcc 8 architectures or gcc 2 hybrids.
+ 				!gcc2 @{ nano p7zip xz_utils }@
+@@ -166,7 +173,42 @@ rule DefineDefaultBuildProfiles
  					nano_x86@secondary_x86
  					p7zip_x86@secondary_x86
  					xz_utils_x86@secondary_x86
@@ -139,7 +150,7 @@ index ea7e15d9e5..17b488c62f 100644
  				;
  			AddHaikuImageSourcePackages
  				nano
-@@ -199,6 +239,65 @@ rule DefineDefaultBuildProfiles
+@@ -199,6 +241,81 @@ rule DefineDefaultBuildProfiles
  
  			AddOptionalHaikuImagePackages Development Git ;
  
@@ -185,6 +196,20 @@ index ea7e15d9e5..17b488c62f 100644
 +			SEARCH on $(vaioPVideoPackages)
 +				= [ FDirName $(HAIKU_TOP) .. vaio-p-packages ] ;
 +
++			# wpa_supplicant 2.11.haiku.1 with the patch in this repository's
++			# wpa_supplicant/ (an automatic join that times out no longer
++			# opens the modal password dialog that blocks every later join;
++			# goes with the "automatic" field NetServer.cpp now sends). It
++			# replaces the repository's wpa_supplicant-2.11.haiku.1-1, which
++			# the package list above therefore names only for !gcc2. Like the
++			# video packages it goes through AddPackageFilesToHaikuImage, so
++			# the dependency resolution sees it and adds no second copy.
++			# build-vaio-p-iso.sh copies it into vaio-p-packages.
++			local vaioPWpaSupplicantPackages =
++				wpa_supplicant-2.11.haiku.1.renku1-1-x86_gcc2.hpkg ;
++			SEARCH on $(vaioPWpaSupplicantPackages)
++				= [ FDirName $(HAIKU_TOP) .. vaio-p-packages ] ;
++
 +			# And only for a build that actually has an x86_gcc2 secondary
 +			# architecture. Every file here is an x86_gcc2 package: the
 +			# repository packages above are already gated behind gcc2 @{ }@
@@ -197,6 +222,8 @@ index ea7e15d9e5..17b488c62f 100644
 +					: $(vaioPExtraPackages) ;
 +				AddPackageFilesToHaikuImage system packages
 +					: $(vaioPVideoPackages) ;
++				AddPackageFilesToHaikuImage system packages
++					: $(vaioPWpaSupplicantPackages) ;
 +			} else {
 +				Echo "vaio-p: skipping the x86_gcc2 package injection,"
 +					"HAIKU_PACKAGING_ARCHS is $(HAIKU_PACKAGING_ARCHS)" ;

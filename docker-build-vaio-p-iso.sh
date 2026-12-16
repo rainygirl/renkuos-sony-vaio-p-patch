@@ -100,6 +100,11 @@ docker exec "$CONTAINER_NAME" mkdir -p "$WORK_MOUNT/tools"
 docker cp "$SCRIPT_DIR/build-vaio-p-iso.sh" "$CONTAINER_NAME:$WORK_MOUNT/tools/build-vaio-p-iso.sh"
 docker cp "$SCRIPT_DIR/vaio-p-patches.diff" "$CONTAINER_NAME:$WORK_MOUNT/tools/vaio-p-patches.diff"
 docker exec "$CONTAINER_NAME" chmod +x "$WORK_MOUNT/tools/build-vaio-p-iso.sh"
+# Packages built from this repository's patches (LOCAL_PACKAGES in the build
+# script), which the image carries in place of the HaikuPorts ones.
+docker exec "$CONTAINER_NAME" mkdir -p "$WORK_MOUNT/tools/wpa_supplicant"
+docker cp "$SCRIPT_DIR/wpa_supplicant/wpa_supplicant-2.11.haiku.1.renku1-1-x86_gcc2.hpkg" \
+	"$CONTAINER_NAME:$WORK_MOUNT/tools/wpa_supplicant/"
 
 # ---------------------------------------------------------------------------
 log "Running the build inside the container (this is the slow part)"

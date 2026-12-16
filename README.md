@@ -56,7 +56,7 @@ grep -iE 'reroll|early wake' /var/log/syslog
 | `build-vaio-p-iso.sh` | Runs on **Linux (amd64)**. Clones RenkuOS/Source and buildtools, checks out the commit the current RenkuOS nightly was built from, applies the patch, builds the 32-bit cross-toolchain, and runs `jam -q @nightly-anyboot`. |
 | `docker-build-vaio-p-iso.sh` | **macOS**-side wrapper. Sets up an amd64 Docker container (`ubuntu:22.04`, Rosetta-accelerated, named `vaio-p-builder`) with the whole build on a Docker named volume, runs `build-vaio-p-iso.sh` inside it, and copies the ISO out. |
 | `LICENSE` | MIT license covering the new code added by these patches (the `sony_ec` and `intel_est` drivers in particular). |
-| `wpa_supplicant/` | A patch for Haiku's wpa_supplicant (a separate package, not part of the image build): a join that net_server started by itself no longer ends in a modal password dialog that blocks every later join. Goes with the `NetServer.cpp` change in the diff; see its README for why and how the package is built. |
+| `wpa_supplicant/` | A patch for Haiku's wpa_supplicant, and the package built from it (`wpa_supplicant-2.11.haiku.1.renku1-1-x86_gcc2.hpkg`), which the image carries instead of the HaikuPorts one: a join that net_server started by itself no longer ends in a modal password dialog that blocks every later join. Goes with the `NetServer.cpp` change in the diff; see its README for why, how the package is built, and how the image picks it up. |
 
 The legacy `x86_gcc2` cross-compiler requires `-m32` host support, which neither macOS nor arm64 Linux provide -- so it cannot be built directly on macOS, nor in an arm64 container. On macOS, always build through `docker-build-vaio-p-iso.sh`, which runs everything inside an amd64 Linux container and refuses to reuse a container of another architecture.
 
@@ -87,6 +87,7 @@ cd tools/vaio-p
 - `CONTAINER_NAME` (macOS wrapper only) : Build container name. Defaults to `vaio-p-builder`.
 - `WORK_VOLUME_NAME` (macOS wrapper only) : Docker named volume holding the whole build -- source, toolchain and objects. Defaults to `haiku-vaio-p-work`. It must not be a macOS bind mount: the build reads and writes file types as extended attributes, which bind mounts (virtiofs) do not support.
 - `JOBS` : Parallelism for `configure`/`jam`. Defaults to `nproc`.
+- `JAM_TARGET` : Build a single target (such as `app_server`) instead of the image. It is built as `jam @nightly-anyboot build <target>`: outside the image's profile the OpenSSL build feature is off, and `libbnetapi`/`haiku.hpkg` come out without HTTPS. An image build removes a `haiku.hpkg` that lacks `lib:libssl`/`lib:libcrypto` and checks the finished one.
 
 ### Before committing a regenerated diff
 

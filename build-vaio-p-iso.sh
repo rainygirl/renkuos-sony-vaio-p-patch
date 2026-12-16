@@ -54,7 +54,10 @@
 #                        trying a patch that only touches one binary without
 #                        building and installing a new image. Nothing is
 #                        copied out then; the build directory is printed
-#                        instead.
+#                        instead. It is built as "@nightly-anyboot build
+#                        <target>", under the image's profile: without it
+#                        the openssl build feature is off and libbnetapi
+#                        (and haiku.hpkg) come out without HTTPS.
 #   SPACE_WARN_GB        Warn when the work directory's filesystem has less
 #                        free than this. Default: 10.
 #   SPACE_MIN_GB         Stop when it has less free than this (a full build
@@ -316,6 +319,25 @@ for entry in "${EXTRA_PACKAGES[@]}"; do
 	mv "$target.part" "$target"
 done
 
+# Packages built here and kept in this repository, next to their patches:
+# "<directory beside this script> <file> <sha256>". The image carries them in
+# place of the HaikuPorts package of the same name (see vaioPWpaSupplicantPackages
+# in DefaultBuildProfiles, which drops wpa_supplicant from the repository list
+# for gcc2). Keep this list in step with it.
+LOCAL_PACKAGES=(
+	"wpa_supplicant wpa_supplicant-2.11.haiku.1.renku1-1-x86_gcc2.hpkg 92fd0a0aebc9f880e49036b9bce0cc98947a6d8a8350577cd275009588617bac"
+)
+for entry in "${LOCAL_PACKAGES[@]}"; do
+	read -r dir package sha256 <<<"$entry"
+	source_file="$SCRIPT_DIR/$dir/$package"
+	[ -f "$source_file" ] || die "$source_file is missing (the Docker wrapper" \
+		"copies it in beside this script)"
+	[ "$(sha256sum "$source_file" | cut -d' ' -f1)" = "$sha256" ] \
+		|| die "$source_file is not the pinned build (SHA-256 differs)"
+	cmp -s "$source_file" "$EXTRA_PACKAGES_DIR/$package" \
+		|| cp "$source_file" "$EXTRA_PACKAGES_DIR/$package"
+done
+
 # ---------------------------------------------------------------------------
 log "Choosing an output directory that can hold extended attributes"
 # ---------------------------------------------------------------------------
@@ -442,7 +464,54 @@ export PATH="$(dirname "$JAM_BIN"):$PATH"
 # written to UserBuildConfig: the nightly workflow found that only the export
 # reliably reaches jam.
 export HAIKU_IMAGE_LABEL="$IMAGE_LABEL"
-(cd "$GENDIR" && jam -q -j"$JOBS" "$JAM_TARGET")
+
+# OpenSSL in libbnetapi (HTTPS for pkgman, WebPositive, HaikuDepot) depends on
+# the build profile. BuildFeatures turns the openssl feature on only when the
+# profile has added the openssl3 package to the image, and only the nightly,
+# release and minimum profiles do. A plain `jam haiku.hpkg` or `jam
+# libbnetapi.so` therefore builds the no-ssl variant of libbnetapi and puts it
+# into haiku.hpkg, which then no longer requires lib:libssl/lib:libcrypto. The
+# objects of both variants live side by side (libnetapi/ssl, libnetapi/no-ssl),
+# so a later image build does not rebuild anything on its own account -- and
+# if haiku.hpkg is newer than everything it is made of, it ships as it is,
+# without SSL. That happened in this tree on 2026-12-16. So: single targets
+# are built under the profile ("@nightly-anyboot build <target>"), a haiku.hpkg
+# without the OpenSSL requirements is removed before the image build, and the
+# result is checked afterwards.
+PACKAGE_TOOL="$GENDIR/objects/linux/$(uname -m)/release/tools/package/package"
+HAIKU_HPKG="$GENDIR/objects/haiku/x86_gcc2/packaging/packages/haiku.hpkg"
+haiku_hpkg_has_ssl() {
+	LD_LIBRARY_PATH="$GENDIR/objects/linux/lib" "$PACKAGE_TOOL" list -i "$HAIKU_HPKG" \
+		| grep -q 'requires: lib:libssl' \
+	&& LD_LIBRARY_PATH="$GENDIR/objects/linux/lib" "$PACKAGE_TOOL" list -i "$HAIKU_HPKG" \
+		| grep -q 'requires: lib:libcrypto'
+}
+if [ "$JAM_TARGET" = "@nightly-anyboot" ] && [ -f "$HAIKU_HPKG" ] && [ -x "$PACKAGE_TOOL" ] \
+		&& ! haiku_hpkg_has_ssl; then
+	log "haiku.hpkg was built without OpenSSL (outside the profile); removing it"
+	rm -f "$HAIKU_HPKG"
+fi
+
+if [ "$JAM_TARGET" = "@nightly-anyboot" ]; then
+	(cd "$GENDIR" && jam -q -j"$JOBS" @nightly-anyboot)
+else
+	(cd "$GENDIR" && jam -q -j"$JOBS" @nightly-anyboot build $JAM_TARGET)
+fi
+
+if [ "$JAM_TARGET" = "@nightly-anyboot" ]; then
+	log "Checking that libbnetapi was built with OpenSSL"
+	haiku_hpkg_has_ssl \
+		|| die "haiku.hpkg does not require lib:libssl and lib:libcrypto:" \
+			"libbnetapi was built without OpenSSL, and HTTPS would not work."
+	SSL_CHECK_DIR="$(mktemp -d)"
+	LD_LIBRARY_PATH="$GENDIR/objects/linux/lib" "$PACKAGE_TOOL" extract \
+		-C "$SSL_CHECK_DIR" "$HAIKU_HPKG" lib/libbnetapi.so
+	if ! readelf -d "$SSL_CHECK_DIR/lib/libbnetapi.so" | grep -q 'NEEDED.*libssl'; then
+		rm -rf "$SSL_CHECK_DIR"
+		die "libbnetapi.so in haiku.hpkg is not linked against libssl"
+	fi
+	rm -rf "$SSL_CHECK_DIR"
+fi
 
 if [ "$JAM_TARGET" != "@nightly-anyboot" ]; then
 	log "Built target $JAM_TARGET -- no image was assembled"

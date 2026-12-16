@@ -49,3 +49,27 @@ version and provides `2.11.haiku.1.renku1-1`, vendor `RENKU`, packager
 `RENKU <renku@localhost>`. That version sorts above every 2.11.haiku.1-N, so
 `pkgman install <file>` upgrades in place; a later upstream 2.11.haiku.2 or
 2.12 would replace it and drop the change.
+
+## In the image
+
+The built package is kept here
+(`wpa_supplicant-2.11.haiku.1.renku1-1-x86_gcc2.hpkg`, SHA-256
+`92fd0a0aebc9f880e49036b9bce0cc98947a6d8a8350577cd275009588617bac`), and the
+ISO carries it in place of HaikuPorts' `wpa_supplicant-2.11.haiku.1-1`:
+
+- The image's HaikuPorts packages are named in `build/jam/DefaultBuildProfiles`
+  (the `nightly-*` profile's `AddHaikuImageSystemPackages` list) and fetched
+  from the versions listed in `build/jam/repositories/HaikuPorts/x86_gcc2`.
+  The patch in `../vaio-p-patches.diff` names `wpa_supplicant` there only for
+  `!gcc2` builds, and adds this file with `AddPackageFilesToHaikuImage`
+  (`vaioPWpaSupplicantPackages`), the way the WebPositive video packages are
+  added: the image's dependency resolution then sees it and adds no second
+  copy.
+- `build-vaio-p-iso.sh` copies it from this directory into `vaio-p-packages`
+  beside the source tree (`LOCAL_PACKAGES`, pinned by SHA-256), and
+  `docker-build-vaio-p-iso.sh` copies it into the container next to the
+  script.
+
+A rebuilt package needs a new file name or the same bytes: change the name and
+hash in `LOCAL_PACKAGES`, in `vaioPWpaSupplicantPackages` and in the
+wrapper's `docker cp` together.
