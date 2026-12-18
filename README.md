@@ -154,6 +154,34 @@ pinned bundle is more than about six months old; then update the file name and
 hash in `build-vaio-p-iso.sh` and the file name in the diff's
 `vaioPCaRootPackages`.
 
+## Boot volume grows into free disk space
+
+The image keeps the size it was built with: written to a larger disk, or run
+as a raw image on a larger virtual disk, `/boot` still had about 74 MiB free.
+`renku_grow_boot` (a `desktop` job in `data/launch/user`) now gives the boot
+volume the free space right after it, ported from RenkuOS arm64's 0046/0108:
+
+- It changes something only when the boot volume is a writable BFS volume
+  with the home folder on it, and either the whole (unpartitioned) disk or a
+  primary partition of an MBR that no other partition follows, with at least
+  64 MiB unpartitioned after it. Then it stretches that one MBR entry over the
+  free space (nothing else on the disk is written), writes
+  `~/config/settings/kernel/drivers/bfs`, shows a "Restart" alert and
+  restarts. GPT disks, logical partitions, a partition with another one after
+  it, the CD and an installed system whose partition already ends where the
+  next one starts or at the end of the disk are left alone.
+- On the next boot BFS grows the file system into its partition while the
+  volume is being mounted (`Volume::_GrowToPartition()`), only with a clean
+  journal. The settings name the volume's current size in blocks and the
+  partition's size in bytes, so they cannot make any other BFS volume grow;
+  `renku_grow_boot` removes them once the volume fills its partition. It
+  restarts only once: if the volume did not grow, a later boot does it.
+- The growth is capped where BFS's journal would drop below 512 blocks (with
+  2 KiB blocks and a 2048 block journal, 48 GiB more; with the 4096 block
+  journal of a volume made larger than 1 GiB, about 112 GiB more), and the
+  partition is stretched no further than that.
+- `renku_grow_boot --dry-run` says what it would do and changes nothing.
+
 ## After building
 
 A successful build only verifies the source compiles — real verification requires the actual hardware: boot from USB with ACPI on and no Safe Mode, install to the internal disk (create an Intel partition map + BFS partition in DriveSetup first, then install), then confirm it survives a reboot.

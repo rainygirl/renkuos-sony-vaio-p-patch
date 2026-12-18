@@ -247,6 +247,18 @@ index ea7e15d9e5..b87aaa01a0 100644
  			# WebPositive can only built for x86_gcc2, x86 and x86_64
  			if $(HAIKU_PACKAGING_ARCHS) in x86_gcc2 x86 x86_64 {
  				AddOptionalHaikuImagePackages WebPositive ;
+diff --git a/build/jam/images/definitions/minimum b/build/jam/images/definitions/minimum
+index 01fc18c..aa52792 100644
+--- a/build/jam/images/definitions/minimum
++++ b/build/jam/images/definitions/minimum
+@@ -85,6 +85,7 @@ SYSTEM_BIN = [ FFilterByBuildFeatures
+ 	reindex
+ 	release
+ 	renice
++	renku_grow_boot
+ 	resattr
+ 	resizefs
+ 	rmattr
 diff --git a/build/jam/images/definitions/regular b/build/jam/images/definitions/regular
 index 826668d6a7..71fc3dde0c 100644
 --- a/build/jam/images/definitions/regular
@@ -359,7 +371,7 @@ index d98c711fce..4019cb8fda 100644
 +	launch /bin/sh -c "mkdir -p /boot/system/settings/ssh; [ -f /boot/system/settings/ssh/sshd_config ] || cp /boot/system/data/openssh/sshd_config.default /boot/system/settings/ssh/sshd_config; [ -f /boot/system/settings/ssh/ssh_config ] || cp /boot/system/data/openssh/ssh_config.default /boot/system/settings/ssh/ssh_config; /boot/system/bin/ssh-keygen -A >/dev/null 2>&1; exec /boot/system/bin/sshd -D"
 +}
 diff --git a/data/launch/user b/data/launch/user
-index d15a4d19e3..7aa9e8f44d 100644
+index d15a4d1..60fefeb 100644
 --- a/data/launch/user
 +++ b/data/launch/user
 @@ -32,6 +32,13 @@ target desktop {
@@ -376,6 +388,23 @@ index d15a4d19e3..7aa9e8f44d 100644
  	job user-bootscript {
  		launch /bin/sh ~/config/settings/boot/UserBootscript
  	}
+@@ -52,6 +59,16 @@ target desktop {
+ 		requires x-vnd.Be-TSKB
+ 	}
+ 
++	job renku-grow-boot {
++		# RenkuOS vaio-p: gives the boot volume the free space right after
++		# it on its disk (a raw image or an installed system on a disk larger
++		# than it), restarting once to finish. Does nothing on any other
++		# layout, on a read-only medium, or once it is done -- see
++		# src/bin/renku_grow_boot.cpp.
++		launch /bin/renku_grow_boot --restart
++		no_safemode
++	}
++
+ 	job create-installer-link {
+ 		# When run from a read-only medium a.k.a. live desktop
+ 		if {
 diff --git a/headers/os/device/USBKit.h b/headers/os/device/USBKit.h
 index cf97dc261b..64342a8160 100644
 --- a/headers/os/device/USBKit.h
@@ -3813,6 +3842,218 @@ index 0000000000..8e2760c67c
 +	(module_info *)&sSonyEcBacklightModule,
 +	NULL
 +};
+diff --git a/src/add-ons/kernel/file_systems/bfs/Volume.cpp b/src/add-ons/kernel/file_systems/bfs/Volume.cpp
+index e3261ce..e1ecc88 100644
+--- a/src/add-ons/kernel/file_systems/bfs/Volume.cpp
++++ b/src/add-ons/kernel/file_systems/bfs/Volume.cpp
+@@ -215,6 +215,16 @@ Volume::Mount(const char* deviceName, uint32 flags)
+ 		RETURN_ERROR(B_BAD_VALUE);
+ 	}
+ 
++#ifndef FS_SHELL
++	// RenkuOS vaio-p: a volume whose partition was enlarged by renku_grow_boot
++	// grows into it here, before anything below reads the superblock's size --
++	// see _GrowToPartition().
++	if (!opener.IsReadOnly() && diskSize > (NumBlocks() << BlockShift())
++		&& _ShouldGrowToPartition(diskSize)) {
++		_GrowToPartition(diskSize);
++	}
++#endif
++
+ 	// set the current log pointers, so that journaling will work correctly
+ 	fLogStart = fSuperBlock.LogStart();
+ 	fLogEnd = fSuperBlock.LogEnd();
+@@ -403,6 +413,177 @@ Volume::AllocateForInode(Transaction& transaction, const Inode* parent,
+ }
+ 
+ 
++#ifndef FS_SHELL
++static off_t
++parse_unsigned_setting(const char* value)
++{
++	if (value == NULL || *value == '\0')
++		return -1;
++	off_t number = 0;
++	for (; *value != '\0'; value++) {
++		if (*value < '0' || *value > '9' || number > (1LL << 56))
++			return -1;
++		number = number * 10 + (*value - '0');
++	}
++	return number;
++}
++
++
++/*!	RenkuOS vaio-p: whether the "bfs" driver settings ask for this volume, as
++	it is now, to grow into a partition of exactly \a partitionSize bytes.
++
++	renku_grow_boot writes the settings for the boot volume only:
++
++		grow_to_partition true
++		grow_from_blocks <the file system's size now, in blocks>
++		grow_to_size <the size of its partition, in bytes>
++
++	The boot loader hands them to the kernel before the boot volume is
++	mounted. They are global to BFS, so the two sizes are what keeps them
++	from applying to any other BFS volume mounted while they are there: one
++	that does not have exactly that size, in a partition of exactly that size,
++	is left alone.
++*/
++bool
++Volume::_ShouldGrowToPartition(off_t partitionSize)
++{
++	void* settings = load_driver_settings("bfs");
++	if (settings == NULL)
++		return false;
++
++	bool grow = get_driver_boolean_parameter(settings, "grow_to_partition",
++			false, false)
++		&& parse_unsigned_setting(get_driver_parameter(settings,
++			"grow_from_blocks", NULL, NULL)) == NumBlocks()
++		&& parse_unsigned_setting(get_driver_parameter(settings,
++			"grow_to_size", NULL, NULL)) == partitionSize;
++	unload_driver_settings(settings);
++	return grow;
++}
++
++
++/*!	RenkuOS vaio-p: makes the file system as large as its partition, at mount
++	time (taken from RenkuOS arm64's 0046, which does this for its live disk).
++
++	BFS cannot be resized (ResizeVisitor is a stub). Once renku_grow_boot has
++	stretched the boot partition (or the disk under an unpartitioned volume
++	has grown), this stretches the file system to match, before the journal,
++	the block cache and the allocator are set up -- nothing else has the
++	volume open yet, so there is no running state to keep consistent.
++
++	The block bitmap starts at block 1 and the log follows it directly; BFS
++	treats everything up to the end of the log as reserved (inode checks,
++	the allocator), so the log has to stay where it ends. A larger bitmap
++	therefore takes the first blocks of the log, and the log becomes that
++	much shorter. Nothing else moves and no block changes hands, so the count
++	of used blocks stays as it is. That is only safe with a clean log
++	(nothing to replay): a dirty log leaves the volume as it is until a boot
++	finds it clean. The log keeps at least 512 blocks, which caps the growth;
++	an unexpected layout leaves the volume as it is. renku_grow_boot applies
++	the same limits before it stretches a partition.
++
++	The new bitmap blocks are written first -- they overwrite only the old,
++	clean log -- and the superblock last, so an interruption leaves the old
++	volume intact.
++*/
++status_t
++Volume::_GrowToPartition(off_t partitionSize)
++{
++	disk_super_block superBlock = fSuperBlock;
++	const uint32 blockSize = BlockSize();
++	const int32 bitsPerBlock = blockSize * 8;
++	const off_t oldBlocks = superBlock.NumBlocks();
++	off_t newBlocks = partitionSize >> BlockShift();
++
++	if (superBlock.LogStart() != superBlock.LogEnd()) {
++		INFORM(("not growing %s: the log needs replaying first\n",
++			superBlock.name));
++		return B_BUSY;
++	}
++
++	const off_t oldBitmap = divide_roundup(oldBlocks, bitsPerBlock);
++	block_run oldLog = superBlock.log_blocks;
++	const off_t logStart = ToBlock(oldLog);
++	const off_t logEnd = logStart + oldLog.Length();
++	const off_t groupBlocks = 1LL << AllocationGroupShift();
++	if (logStart != 1 + oldBitmap
++		|| logStart / groupBlocks != (logEnd - 1) / groupBlocks) {
++		INFORM(("not growing %s: unexpected layout\n", superBlock.name));
++		return B_NOT_SUPPORTED;
++	}
++
++	// The log keeps at least 512 blocks; that caps the bitmap, and with it
++	// the size the volume can grow to (with 2 KiB blocks and a 2048 block
++	// log, 48 GiB more than it had). Past that the partition stays larger
++	// than the file system.
++	const off_t maxBitmap = logEnd - 1 - 512;
++	if (divide_roundup(newBlocks, bitsPerBlock) > maxBitmap)
++		newBlocks = maxBitmap * bitsPerBlock;
++	if (newBlocks - oldBlocks < 8192)
++		return B_OK;
++
++	const off_t newBitmap = divide_roundup(newBlocks, bitsPerBlock);
++	const off_t newLogStart = 1 + newBitmap;
++	const off_t newLogLength = logEnd - newLogStart;
++
++	const size_t bitmapBytes = newBitmap * blockSize;
++	uint32* bitmap = (uint32*)malloc(bitmapBytes);
++	if (bitmap == NULL)
++		return B_NO_MEMORY;
++	MemoryDeleter bitmapDeleter(bitmap);
++	memset(bitmap, 0, bitmapBytes);
++
++	const size_t oldBitmapBytes = oldBitmap * blockSize;
++	if (read_pos(fDevice, blockSize, bitmap, oldBitmapBytes)
++			!= (ssize_t)oldBitmapBytes)
++		return B_IO_ERROR;
++
++	// Every block from 0 to the end of the log is already marked used, and
++	// stays used (superblock, bitmap, log). Past the old end nothing is: the
++	// rest of the old last bitmap block is cleared here, the new bitmap
++	// blocks after it are zero already.
++	off_t oldBitmapEnd = oldBitmap * bitsPerBlock;
++	if (oldBitmapEnd > newBlocks)
++		oldBitmapEnd = newBlocks;
++	for (off_t block = oldBlocks; block < oldBitmapEnd; block++) {
++		bitmap[block >> 5]
++			&= ~HOST_ENDIAN_TO_BFS_INT32(1UL << (block % 32));
++	}
++
++	// from the old last bitmap block on: the old one again, then what was
++	// the first part of the (clean) log
++	const off_t first = oldBlocks / bitsPerBlock;
++	const size_t bytes = (newBitmap - first) * blockSize;
++	if (write_pos(fDevice, (1 + first) * blockSize,
++			(uint8*)bitmap + first * blockSize, bytes) != (ssize_t)bytes)
++		return B_IO_ERROR;
++	ioctl(fDevice, B_FLUSH_DRIVE_CACHE);
++
++	superBlock.num_blocks = HOST_ENDIAN_TO_BFS_INT64(newBlocks);
++	superBlock.num_ags = HOST_ENDIAN_TO_BFS_INT32(
++		divide_roundup(newBlocks, (int32)groupBlocks));
++	superBlock.log_blocks = ToBlockRun(newLogStart);
++	superBlock.log_blocks.length = HOST_ENDIAN_TO_BFS_INT16(newLogLength);
++	superBlock.log_start = superBlock.log_end
++		= HOST_ENDIAN_TO_BFS_INT64(newLogStart);
++	if (!superBlock.IsValid())
++		return B_BAD_DATA;
++
++	if (write_pos(fDevice, 512, &superBlock, sizeof(disk_super_block))
++			!= sizeof(disk_super_block))
++		return B_IO_ERROR;
++	ioctl(fDevice, B_FLUSH_DRIVE_CACHE);
++	fSuperBlock = superBlock;
++
++	dprintf("bfs: grew \"%s\" from %" B_PRIdOFF " to %" B_PRIdOFF
++		" blocks to fill its partition (log %" B_PRIdOFF " -> %" B_PRIdOFF
++		" blocks)\n", superBlock.name, oldBlocks, newBlocks,
++		logEnd - logStart, newLogLength);
++	return B_OK;
++}
++#endif	// !FS_SHELL
++
++
+ status_t
+ Volume::WriteSuperBlock()
+ {
+diff --git a/src/add-ons/kernel/file_systems/bfs/Volume.h b/src/add-ons/kernel/file_systems/bfs/Volume.h
+index 245bf82..4ad8eea 100644
+--- a/src/add-ons/kernel/file_systems/bfs/Volume.h
++++ b/src/add-ons/kernel/file_systems/bfs/Volume.h
+@@ -149,6 +149,8 @@ public:
+ 
+ private:
+ 			status_t		_EraseUnusedBootBlock();
++			bool			_ShouldGrowToPartition(off_t partitionSize);
++			status_t		_GrowToPartition(off_t partitionSize);
+ 
+ protected:
+ 			fs_volume*		fVolume;
 diff --git a/src/add-ons/kernel/file_systems/bfs/bfs.h b/src/add-ons/kernel/file_systems/bfs/bfs.h
 index 3546b2094d..c046ab3e9a 100644
 --- a/src/add-ons/kernel/file_systems/bfs/bfs.h
@@ -7034,6 +7275,544 @@ index 6156d5ece5..6aa280af88 100644
  			status_t			_LaunchFinishScript(BPath& path);
  
  			status_t			_PerformInstall(partition_id sourcePartitionID,
+diff --git a/src/bin/Jamfile b/src/bin/Jamfile
+index 5214328..453de83 100644
+--- a/src/bin/Jamfile
++++ b/src/bin/Jamfile
+@@ -47,6 +47,7 @@ StdBinCommands
+ 	ps.c
+ 	release.c
+ 	renice.c
++	renku_grow_boot.cpp
+ 	rescan.c
+ 	system_time.cpp
+ 	unchop.c
+diff --git a/src/bin/renku_grow_boot.cpp b/src/bin/renku_grow_boot.cpp
+new file mode 100644
+index 0000000..65ca2b6
+--- /dev/null
++++ b/src/bin/renku_grow_boot.cpp
+@@ -0,0 +1,520 @@
++/*
++ * Copyright 2026, RenkuOS.
++ * Distributed under the terms of the MIT License.
++ *
++ * renku_grow_boot -- give the boot volume the free disk space right after it.
++ *
++ * The RenkuOS image for the VAIO P keeps the size it was built with (the ISO
++ * leaves about 74 MiB free) on any disk it is written to. This makes the
++ * boot volume as large as the space that is free right after it, in two
++ * steps, because BFS cannot be resized while it is mounted:
++ *
++ * - here, while the system runs: if the boot volume is a primary partition
++ *   of an MBR disk, it is the last partition on the disk, and the disk has
++ *   at least 64 MiB unpartitioned after it, the partition's entry in the MBR
++ *   is stretched over that space. Nothing else is touched: no other entry,
++ *   no data, and no partition that is not the boot volume's. An unpartitioned
++ *   disk (the raw image) needs no stretching: the volume is the whole disk.
++ *   Then the "bfs" driver settings get what the kernel needs to know (see
++ *   below), an alert says that the system restarts, and it does.
++ *
++ * - BFS, when the boot volume is mounted on the next boot, grows the file
++ *   system into its partition (Volume::_GrowToPartition()).
++ *
++ * The settings go to ~/config/settings/kernel/drivers/bfs, which the boot
++ * loader hands to the kernel before the boot volume is mounted; this is done
++ * only when the home folder is on the boot volume, where the boot loader
++ * reads it. Besides "grow_to_partition true" they name the file system's
++ * current size in blocks and the size of its partition in bytes: BFS grows
++ * only a volume that matches both, so the settings, which apply to every BFS
++ * volume, cannot make any other one grow. Once the volume fills its
++ * partition (or can grow no further), the settings are removed again.
++ *
++ * Every other case is left alone: a read-only boot volume (the CD), a GPT
++ * disk, a logical partition, a partition that is followed by another one,
++ * less than 64 MiB of room, a disk with sectors of other than 512 bytes.
++ * On an installed system whose partition already ends where the next one
++ * starts, or at the end of the disk, this does nothing at all.
++ *
++ * It asks for a restart only when it has just changed something: if the
++ * settings are already there and the volume did not grow (a boot that found
++ * the journal dirty, say), it waits for a later boot instead of restarting
++ * again.
++ *
++ * Exit status: 0 nothing to do (or nothing more now), 2 the disk was
++ * changed and the system needs a restart, 1 error. With --restart (what the
++ * login job passes), a change is followed by a notice and the restart
++ * itself. --dry-run says what would be done and changes nothing.
++ */
++
++
++#include <Drivers.h>
++#include <driver_settings.h>
++#include <fs_info.h>
++
++#include <errno.h>
++#include <fcntl.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/stat.h>
++#include <unistd.h>
++
++
++static const char* kSettingsDir = "/boot/home/config/settings/kernel/drivers";
++static const char* kSettingsFile
++	= "/boot/home/config/settings/kernel/drivers/bfs";
++static const char* kSettingsHeader
++	= "# Written by renku_grow_boot: BFS grows the boot volume to fill its\n";
++static const uint32 kSectorSize = 512;
++static const uint32 kAlignment = 2048;
++	// sectors: partitions end on a MiB
++static const off_t kMinimumGain = 64LL * 1024 * 1024;
++	// below 64 MiB, leave the disk alone
++static const off_t kMinimumGainBlocks = 8192;
++	// what the kernel side wants at least
++
++static const int32 kSuperBlockMagic1 = 0x42465331;
++static const int32 kSuperBlockMagic2 = (int32)0xdd121031;
++static const int32 kSuperBlockMagic3 = 0x15b6830e;
++static const uint8 kBFSPartitionType = 0xeb;
++
++
++static bool sDryRun = false;
++
++
++struct mbr_entry {
++	uint8	status;
++	uint8	chsFirst[3];
++	uint8	type;
++	uint8	chsLast[3];
++	uint32	start;
++	uint32	count;
++} __attribute__((packed));
++
++
++struct bfs_block_run {
++	int32	allocation_group;
++	uint16	start;
++	uint16	length;
++} __attribute__((packed));
++
++
++// The start of BFS's disk_super_block (bfs.h), at byte 512 of the volume.
++// Little endian on disk, as on every Haiku target this is built for.
++struct bfs_super_block {
++	char			name[32];
++	int32			magic1;
++	int32			fs_byte_order;
++	uint32			block_size;
++	uint32			block_shift;
++	int64			num_blocks;
++	int64			used_blocks;
++	int32			inode_size;
++	int32			magic2;
++	int32			blocks_per_ag;
++	int32			ag_shift;
++	int32			num_ags;
++	int32			flags;
++	bfs_block_run	log_blocks;
++	int64			log_start;
++	int64			log_end;
++	int32			magic3;
++} __attribute__((packed));
++
++
++static bool
++write_settings(off_t fromBlocks, off_t toSize)
++{
++	char path[B_PATH_NAME_LENGTH];
++	strlcpy(path, kSettingsDir, sizeof(path));
++	for (char* slash = strchr(path + 1, '/'); slash != NULL;
++			slash = strchr(slash + 1, '/')) {
++		*slash = '\0';
++		mkdir(path, 0755);
++		*slash = '/';
++	}
++	mkdir(path, 0755);
++
++	FILE* file = fopen(kSettingsFile, "w");
++	if (file == NULL)
++		return false;
++	fputs(kSettingsHeader, file);
++	fprintf(file, "# partition on the next boot; it is removed again once it "
++		"has.\n"
++		"grow_to_partition true\n"
++		"grow_from_blocks %lld\n"
++		"grow_to_size %lld\n", (long long)fromBlocks, (long long)toSize);
++	bool ok = fflush(file) == 0 && fsync(fileno(file)) == 0;
++	return fclose(file) == 0 && ok;
++}
++
++
++static bool
++settings_are_ours()
++{
++	FILE* file = fopen(kSettingsFile, "r");
++	if (file == NULL)
++		return false;
++	char line[128];
++	bool ours = fgets(line, sizeof(line), file) != NULL
++		&& strcmp(line, kSettingsHeader) == 0;
++	fclose(file);
++	return ours;
++}
++
++
++// Whether the settings already ask for exactly this.
++static bool
++settings_match(off_t fromBlocks, off_t toSize)
++{
++	if (!settings_are_ours())
++		return false;
++	void* settings = load_driver_settings(kSettingsFile);
++	if (settings == NULL)
++		return false;
++	const char* from = get_driver_parameter(settings, "grow_from_blocks",
++		NULL, NULL);
++	const char* to = get_driver_parameter(settings, "grow_to_size", NULL,
++		NULL);
++	bool match = get_driver_boolean_parameter(settings, "grow_to_partition",
++			false, false)
++		&& from != NULL && to != NULL
++		&& strtoll(from, NULL, 10) == fromBlocks
++		&& strtoll(to, NULL, 10) == toSize;
++	unload_driver_settings(settings);
++	return match;
++}
++
++
++// Removes the settings file if this tool wrote it, and only then.
++static void
++remove_settings()
++{
++	if (!settings_are_ours())
++		return;
++	if (sDryRun) {
++		printf("renku_grow_boot: would remove %s\n", kSettingsFile);
++		return;
++	}
++	if (unlink(kSettingsFile) == 0)
++		printf("renku_grow_boot: removed %s\n", kSettingsFile);
++}
++
++
++static void
++lba_to_chs(uint32 lba, uint8* chs)
++{
++	// 255 heads, 63 sectors; past what CHS can say, the usual 1023/254/63
++	const uint32 kHeads = 255;
++	const uint32 kSectors = 63;
++	if (lba >= 1024 * kHeads * kSectors) {
++		chs[0] = 0xfe;
++		chs[1] = 0xff;
++		chs[2] = 0xff;
++		return;
++	}
++	uint32 cylinder = lba / (kHeads * kSectors);
++	uint32 head = (lba / kSectors) % kHeads;
++	uint32 sector = lba % kSectors + 1;
++	chs[0] = head;
++	chs[1] = (sector & 0x3f) | ((cylinder >> 2) & 0xc0);
++	chs[2] = cylinder & 0xff;
++}
++
++
++/*!	The largest size, in blocks, BFS can grow this file system to (see
++	Volume::_GrowToPartition()), or its current size if it cannot grow.
++*/
++static off_t
++max_file_system_blocks(const bfs_super_block& superBlock)
++{
++	const off_t blocks = superBlock.num_blocks;
++	const off_t bitsPerBlock = (off_t)superBlock.block_size * 8;
++	const off_t groupBlocks = 1LL << superBlock.ag_shift;
++	const off_t logStart = ((off_t)superBlock.log_blocks.allocation_group
++		<< superBlock.ag_shift) + superBlock.log_blocks.start;
++	const off_t logEnd = logStart + superBlock.log_blocks.length;
++	const off_t bitmap = (blocks + bitsPerBlock - 1) / bitsPerBlock;
++
++	if (logStart != 1 + bitmap
++		|| logStart / groupBlocks != (logEnd - 1) / groupBlocks)
++		return blocks;
++
++	const off_t maxBitmap = logEnd - 1 - 512;
++	if (maxBitmap * bitsPerBlock <= blocks)
++		return blocks;
++	return maxBitmap * bitsPerBlock;
++}
++
++
++/*!	Stretches the MBR entry of the boot partition (\a offset, \a size bytes
++	on \a rawPath) over the unpartitioned space right after it, up to
++	\a maxSize bytes. Returns the partition's size afterwards in
++	\a _newSize -- its old size if nothing was done or could be done.
++	Returns false on an error.
++*/
++static bool
++stretch_partition(const char* rawPath, off_t offset, off_t size,
++	off_t maxSize, off_t& _newSize)
++{
++	_newSize = size;
++
++	int fd = open(rawPath, sDryRun ? O_RDONLY : O_RDWR);
++	if (fd < 0) {
++		fprintf(stderr, "renku_grow_boot: cannot open %s: %s\n", rawPath,
++			strerror(errno));
++		return false;
++	}
++
++	device_geometry geometry;
++	if (ioctl(fd, B_GET_GEOMETRY, &geometry, sizeof(geometry)) != 0) {
++		fprintf(stderr, "renku_grow_boot: no geometry for %s\n", rawPath);
++		close(fd);
++		return false;
++	}
++	if (geometry.bytes_per_sector != kSectorSize
++		|| offset % kSectorSize != 0 || size % kSectorSize != 0) {
++		printf("renku_grow_boot: %s does not have 512 byte sectors, nothing "
++			"to do\n", rawPath);
++		close(fd);
++		return true;
++	}
++	off_t diskSectors = (off_t)geometry.cylinder_count
++		* geometry.sectors_per_track * geometry.head_count;
++	if (diskSectors > 0xffffffffLL)
++		diskSectors = 0xffffffffLL;
++		// as far as an MBR can reach
++
++	uint8 sector[kSectorSize];
++	if (read_pos(fd, 0, sector, sizeof(sector)) != sizeof(sector)) {
++		fprintf(stderr, "renku_grow_boot: cannot read %s\n", rawPath);
++		close(fd);
++		return false;
++	}
++
++	// The boot partition has to be a primary BFS partition of this MBR, and
++	// no other partition may end past its start: then everything after it
++	// is unpartitioned. A GPT disk has only its protective entry here, a
++	// logical partition is inside an extended one: neither matches.
++	mbr_entry* entries = (mbr_entry*)(sector + 446);
++	const off_t start = offset / kSectorSize;
++	const off_t count = size / kSectorSize;
++	int index = -1;
++	if (sector[510] == 0x55 && sector[511] == 0xaa) {
++		for (int i = 0; i < 4; i++) {
++			if (entries[i].type == kBFSPartitionType
++				&& entries[i].start == start && entries[i].count == count) {
++				index = i;
++				break;
++			}
++		}
++	}
++	if (index < 0) {
++		printf("renku_grow_boot: the boot volume is not a primary partition "
++			"of an MBR on %s, nothing to do\n", rawPath);
++		close(fd);
++		return true;
++	}
++	for (int i = 0; i < 4; i++) {
++		if (i == index || entries[i].type == 0)
++			continue;
++		if ((off_t)entries[i].start + entries[i].count > start) {
++			printf("renku_grow_boot: partition %d comes after the boot "
++				"partition on %s, nothing to do\n", i + 1, rawPath);
++			close(fd);
++			return true;
++		}
++	}
++
++	off_t end = diskSectors;
++	if (end > start + maxSize / kSectorSize)
++		end = start + maxSize / kSectorSize;
++	end = end / kAlignment * kAlignment;
++	if (end <= start + count
++		|| (end - start - count) * kSectorSize < kMinimumGain) {
++		printf("renku_grow_boot: less than %lld MiB free after the boot "
++			"partition on %s, nothing to do\n",
++			(long long)(kMinimumGain >> 20), rawPath);
++		close(fd);
++		return true;
++	}
++
++	const uint32 newCount = (uint32)(end - start);
++	printf("renku_grow_boot: %s partition %d of %s from %lld to %lld MiB\n",
++		sDryRun ? "would grow" : "growing", index + 1, rawPath,
++		(long long)(count * kSectorSize >> 20),
++		(long long)((off_t)newCount * kSectorSize >> 20));
++	if (sDryRun) {
++		close(fd);
++		_newSize = (off_t)newCount * kSectorSize;
++		return true;
++	}
++
++	entries[index].count = newCount;
++	lba_to_chs((uint32)(end - 1), entries[index].chsLast);
++
++	uint8 check[kSectorSize];
++	if (write_pos(fd, 0, sector, sizeof(sector)) != sizeof(sector)
++		|| ioctl(fd, B_FLUSH_DRIVE_CACHE) != 0
++		|| read_pos(fd, 0, check, sizeof(check)) != sizeof(check)
++		|| memcmp(sector, check, sizeof(sector)) != 0) {
++		fprintf(stderr, "renku_grow_boot: writing the partition table of %s "
++			"failed\n", rawPath);
++		close(fd);
++		return false;
++	}
++	close(fd);
++	sync();
++	_newSize = (off_t)newCount * kSectorSize;
++	return true;
++}
++
++
++static int
++grow()
++{
++	dev_t bootDevice = dev_for_path("/boot");
++	fs_info info;
++	if (fs_stat_dev(bootDevice, &info) != 0) {
++		fprintf(stderr, "renku_grow_boot: cannot stat /boot\n");
++		return 1;
++	}
++	if ((info.flags & B_FS_IS_READONLY) != 0
++		|| strcmp(info.fsh_name, "bfs") != 0) {
++		printf("renku_grow_boot: /boot is not a writable BFS volume, nothing "
++			"to do\n");
++		return 0;
++	}
++	if (dev_for_path("/boot/home") != bootDevice) {
++		// the boot loader would not see the settings
++		printf("renku_grow_boot: the home folder is not on the boot volume, "
++			"nothing to do\n");
++		return 0;
++	}
++
++	int fd = open(info.device_name, O_RDONLY);
++	if (fd < 0) {
++		fprintf(stderr, "renku_grow_boot: cannot open %s: %s\n",
++			info.device_name, strerror(errno));
++		return 1;
++	}
++
++	bfs_super_block superBlock;
++	if (read_pos(fd, 512, &superBlock, sizeof(superBlock))
++			!= sizeof(superBlock)
++		|| superBlock.magic1 != kSuperBlockMagic1
++		|| superBlock.magic2 != kSuperBlockMagic2
++		|| superBlock.magic3 != kSuperBlockMagic3
++		|| superBlock.block_size < 512
++		|| superBlock.block_size != (1U << superBlock.block_shift)) {
++		fprintf(stderr, "renku_grow_boot: no BFS super block on %s\n",
++			info.device_name);
++		close(fd);
++		return 1;
++	}
++	const off_t blockSize = superBlock.block_size;
++	const off_t blocks = superBlock.num_blocks;
++	const off_t maxBlocks = max_file_system_blocks(superBlock);
++
++	// A partition knows where it is on its disk; the raw device of an
++	// unpartitioned disk does not, and is all of the volume.
++	partition_info partition;
++	off_t partitionSize;
++	bool partitioned = ioctl(fd, B_GET_PARTITION_INFO, &partition,
++		sizeof(partition)) == 0;
++	if (partitioned) {
++		partitionSize = partition.size;
++	} else {
++		device_geometry geometry;
++		if (ioctl(fd, B_GET_GEOMETRY, &geometry, sizeof(geometry)) != 0) {
++			fprintf(stderr, "renku_grow_boot: no geometry for %s\n",
++				info.device_name);
++			close(fd);
++			return 1;
++		}
++		partitionSize = (off_t)geometry.cylinder_count
++			* geometry.sectors_per_track * geometry.head_count
++			* geometry.bytes_per_sector;
++	}
++	close(fd);
++
++	off_t minimumGain = kMinimumGainBlocks * blockSize;
++	if (minimumGain < kMinimumGain)
++		minimumGain = kMinimumGain;
++
++	// Stretch the partition first, if it can be and the file system can
++	// make use of it.
++	bool stretched = false;
++	if (partitioned && (maxBlocks - blocks) * blockSize >= minimumGain) {
++		off_t newSize;
++		if (!stretch_partition(partition.device, partition.offset,
++				partition.size, maxBlocks * blockSize, newSize)) {
++			return 1;
++		}
++		stretched = newSize != partitionSize;
++		partitionSize = newSize;
++	}
++
++	off_t targetBlocks = partitionSize / blockSize;
++	if (targetBlocks > maxBlocks)
++		targetBlocks = maxBlocks;
++	if ((targetBlocks - blocks) * blockSize < minimumGain) {
++		// Fills its partition, or as much of it as it can.
++		remove_settings();
++		printf("renku_grow_boot: the boot volume (%lld MiB) has nothing to "
++			"grow into\n", (long long)(blocks * blockSize >> 20));
++		return 0;
++	}
++
++	if (!stretched && settings_match(blocks, partitionSize)) {
++		// Asked for before, and not done yet: BFS grows a volume only when
++		// its journal is clean. A later boot does it; no restart from here.
++		printf("renku_grow_boot: the boot volume (%lld MiB) grows to %lld "
++			"MiB on a later boot\n", (long long)(blocks * blockSize >> 20),
++			(long long)(targetBlocks * blockSize >> 20));
++		return 0;
++	}
++
++	if (sDryRun) {
++		printf("renku_grow_boot: would ask BFS to grow the boot volume from "
++			"%lld to %lld MiB on the next boot\n",
++			(long long)(blocks * blockSize >> 20),
++			(long long)(targetBlocks * blockSize >> 20));
++		return 0;
++	}
++	if (!write_settings(blocks, partitionSize)) {
++		fprintf(stderr, "renku_grow_boot: cannot write %s\n", kSettingsFile);
++		return 1;
++	}
++	sync();
++	printf("renku_grow_boot: the boot volume grows from %lld to %lld MiB on "
++		"the next boot\n", (long long)(blocks * blockSize >> 20),
++		(long long)(targetBlocks * blockSize >> 20));
++	return 2;
++}
++
++
++int
++main(int argc, char** argv)
++{
++	bool restart = false;
++	for (int i = 1; i < argc; i++) {
++		if (strcmp(argv[i], "--restart") == 0)
++			restart = true;
++		else if (strcmp(argv[i], "--dry-run") == 0)
++			sDryRun = true;
++		else {
++			fprintf(stderr, "usage: %s [--restart | --dry-run]\n", argv[0]);
++			return 1;
++		}
++	}
++
++	int status = grow();
++	if (status == 2 && restart) {
++		system("alert --info \"RenkuOS is giving its disk the free space "
++			"after it. It restarts once to finish.\" \"Restart\"");
++		execl("/bin/shutdown", "shutdown", "-r", (char*)NULL);
++	}
++	return status;
++}
 diff --git a/src/kits/app/Application.cpp b/src/kits/app/Application.cpp
 index 4812f6f474..3b25789bdc 100644
 --- a/src/kits/app/Application.cpp
