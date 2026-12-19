@@ -11300,6 +11300,28 @@ index 33d6a06c34..1e01e3def1 100644
  	if (!apic_available())
  		return;
  
+diff --git a/src/system/kernel/arch/x86/paging/X86VMTranslationMap.cpp b/src/system/kernel/arch/x86/paging/X86VMTranslationMap.cpp
+index 3bd8b89ece..2203a1f028 100644
+--- a/src/system/kernel/arch/x86/paging/X86VMTranslationMap.cpp
++++ b/src/system/kernel/arch/x86/paging/X86VMTranslationMap.cpp
+@@ -107,7 +107,7 @@ X86VMTranslationMap::Flush()
+ 			smp_broadcast_ici(SMP_MSG_GLOBAL_INVALIDATE_PAGES, 0, 0, 0,
+ 				NULL, SMP_MSG_FLAG_SYNC);
+ 		} else {
+-			InvalidateUserTLB(PagingStructures()->active_on_cpus, x86_read_cr3());
++			InvalidateUserTLB(PagingStructures()->active_on_cpus, PagingStructures()->pgdir_phys);
+ 		}
+ 	} else {
+ 		TRACE("flush_tmap: %d pages to invalidate, invalidate list\n",
+@@ -118,7 +118,7 @@ X86VMTranslationMap::Flush()
+ 				0, (addr_t)fInvalidPages, fInvalidPagesCount, NULL,
+ 				SMP_MSG_FLAG_SYNC);
+ 		} else {
+-			InvalidateTLBList(PagingStructures()->active_on_cpus, x86_read_cr3(),
++			InvalidateTLBList(PagingStructures()->active_on_cpus, PagingStructures()->pgdir_phys,
+ 				fInvalidPages, fInvalidPagesCount);
+ 		}
+ 	}
 diff --git a/src/system/kernel/fs/socket.cpp b/src/system/kernel/fs/socket.cpp
 index 416280b514..6dbaca4930 100644
 --- a/src/system/kernel/fs/socket.cpp

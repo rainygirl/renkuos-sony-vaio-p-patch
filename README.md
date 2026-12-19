@@ -182,6 +182,33 @@ volume the free space right after it, ported from RenkuOS arm64's 0046/0108:
   partition is stretched no further than that.
 - `renku_grow_boot --dry-run` says what it would do and changes nothing.
 
+## TLB flushes from another address space (Haiku backport)
+
+The diff carries Haiku 790c7a9315 ("kernel/x86: Use the correct page directory
+for TLB invalidation.", which amends 3214eedc80) unchanged; the file comes out
+byte for byte as upstream has it. `X86VMTranslationMap::Flush()` passed the
+current CR3 as the invalidation context, and since 3214eedc80 a CPU skips the
+flush when its own CR3 differs from the context. So when a user address space
+was changed from another one -- by a kernel thread such as the page daemon or
+the page writer, which keeps whichever page directory last ran, or by another
+team -- the CPUs actually running that team ignored the flush and kept stale
+TLB entries. The context is now the map's own page directory (`pgdir_phys`,
+on PAE the PDPT address that is loaded into CR3 at a context switch).
+
+It only matters with two or more CPUs: the VAIO P's Atom Z520 has two logical
+CPUs and runs the PAE paging. On one CPU nothing to flush is left behind --
+without PCIDs, loading another CR3 already drops the user entries -- so the
+local flush that the change now skips there was never needed.
+
+Tested in QEMU (`-cpu n270`), on two images that differ only in
+`kernel_x86`. The two-CPU case itself could not be run there: with `-smp 2`
+the boot loader triple-faults while starting the second CPU and resets over
+and over, with or without this change, so the kernel is never reached. On one
+CPU, 50 boots of each: no kernel panic, no KDL and no failed boot either way.
+The separate page-corruption bug showed up in both (Deskbar's file corrupted in
+4 boots before and 2 after; an app crash in 6 and 3), as it should, since one
+CPU never needed this fix.
+
 ## After building
 
 A successful build only verifies the source compiles — real verification requires the actual hardware: boot from USB with ACPI on and no Safe Mode, install to the internal disk (create an Intel partition map + BFS partition in DriveSetup first, then install), then confirm it survives a reboot.
