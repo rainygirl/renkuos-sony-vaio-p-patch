@@ -11,18 +11,18 @@ RenkuOS는 x86_64 이미지를 배포하지만 VAIO P의 Atom Z520은 long mode�
 ## 현재 ISO
 
 `renku-vaio-p-current.iso.gz`는 RenkuOS/Source 커밋
-`b70572c9e5d95e85f2125166db3c63f87c041231`에 이 저장소의 패치(Wi-Fi 재접속 수정까지)와
+`b2f4bd0324`(2026-12-22의 `main`)에 이 저장소의 패치와
 [`wpa_supplicant/`](wpa_supplicant/)의 패치된 wpa_supplicant를 넣은 것입니다.
-[GitHub 릴리스에서 다운로드](https://github.com/rainygirl/renkuos-sony-vaio-p-patch/releases/tag/2026.12.16-1)한 뒤
+[GitHub 릴리스에서 다운로드](https://github.com/rainygirl/renkuos-sony-vaio-p-patch/releases/tag/2026.12.23)한 뒤
 `gunzip`으로 압축을 풀어 USB에 쓰면 됩니다.
 
-- `renku-vaio-p-current.iso.gz` SHA-256: `6556d8929324443066a67fbf8e1dda6be02ad9f09685efcbb9d0648ca3b2ff14`
-- `renku-vaio-p-current.iso` (압축 해제 후) SHA-256: `5a801a1097af99fcf738417aa64e267a6c2af389156a5f8b663bc2db87cb0f91`
+- `renku-vaio-p-current.iso.gz` SHA-256: `50b0d92d58f75ff3de6f7885acbe8d9eaf024f7193cec615d46e4aeb80e50100`
+- `renku-vaio-p-current.iso` (압축 해제 후) SHA-256: `5ae19b3b270b16d0e5ef11b4c08762819f35d1f7255a189af023f4a3a5996a72`
 
-VAIO P와 같은 CPU로 설정한 QEMU(`qemu-system-i386 -cpu n270`)에서 확인했습니다.
-데스크톱까지 부팅되고, HTTPS가 동작하며(HTTPS 저장소 세 곳의 `pkgman refresh`),
-net_server와 패치된 wpa_supplicant가 실행되고, 크래시 보고서가 생기지 않습니다.
-Wi-Fi 변경 자체는 VAIO P의 Atheros 카드가 있어야 하므로 VM에서는 확인하지 못했습니다.
+VAIO P와 같은 CPU로 설정한 QEMU(`qemu-system-i386 -cpu n270 -smp 1`)에서
+Welcome 창까지 부팅되고, "Try it out"으로 Deskbar와 Tracker가 뜬 데스크톱까지
+올라오는 것을 확인했습니다. 같은 시스템 패키지를 먼저 VAIO P에 설치해 보았고,
+CPU 2개, Wi-Fi 자동 접속, Bluetooth, CodyCam 카메라 영상, Fn 밝기 키가 모두 동작했습니다.
 
 ## 전원을 켤 때 반복 재부팅은 정상입니다
 
