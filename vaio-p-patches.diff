@@ -1,9 +1,9 @@
 diff --git a/build/jam/ArchitectureRules b/build/jam/ArchitectureRules
-index 350a865376..4ddb0ca711 100644
+index 17d756d729..78d8e6f302 100644
 --- a/build/jam/ArchitectureRules
 +++ b/build/jam/ArchitectureRules
-@@ -39,7 +39,58 @@ rule ArchitectureSetup architecture
- 		case ppc : archFlags += -mcpu=440fp ;
+@@ -41,7 +41,58 @@ rule ArchitectureSetup architecture
+ 			archFlags += -mcpu=$(HAIKU_PPC_CPU) ;
  		case arm : archFlags += -march=armv7-a -mfloat-abi=hard ;
  		case arm64 : archFlags += -march=armv8-a+crc ;
 -		case x86 : archFlags += -march=pentium ;
@@ -62,7 +62,7 @@ index 350a865376..4ddb0ca711 100644
  		case riscv64 : archFlags += -march=rv64gc ;
  	}
  	if $(HAIKU_CC_IS_CLANG_$(architecture)) = 1 {
-@@ -440,8 +491,15 @@ rule KernelArchitectureSetup architecture
+@@ -460,8 +511,15 @@ rule KernelArchitectureSetup architecture
  
  		case x86 :
  			HAIKU_KERNEL_PIC_CCFLAGS = -fno-pic ;
@@ -81,10 +81,10 @@ index 350a865376..4ddb0ca711 100644
  		case x86_64 :
  			# Kernel lives in the top 2GB of the address space, use kernel code
 diff --git a/build/jam/DefaultBuildProfiles b/build/jam/DefaultBuildProfiles
-index ea7e15d9e5..b87aaa01a0 100644
+index 4f72513550..b16a212b8b 100644
 --- a/build/jam/DefaultBuildProfiles
 +++ b/build/jam/DefaultBuildProfiles
-@@ -119,6 +119,11 @@ rule DefineDefaultBuildProfiles
+@@ -150,6 +150,11 @@ rule DefineDefaultBuildProfiles
  			for architectureObject in [ MultiArchSubDirSetup ] {
  				on $(architectureObject) {
  					AddHaikuImageSystemPackages openssl3 ;
@@ -96,18 +96,18 @@ index ea7e15d9e5..b87aaa01a0 100644
  				}
  			}
  
-@@ -158,7 +163,9 @@ rule DefineDefaultBuildProfiles
- 				pe
+@@ -190,7 +195,9 @@ rule DefineDefaultBuildProfiles
  				sounds_community_default
  				vision
--				wpa_supplicant
+ 				# x86_64 takes RenkuOSPorts' build, see AddRenkuOSPortsPackages.
+-				!x86_64 @{ wpa_supplicant }@
 +				# On gcc2 the image carries the patched wpa_supplicant
 +				# injected below instead of the repository's.
-+				!gcc2 @{ wpa_supplicant }@
++				!x86_64,!gcc2 @{ wpa_supplicant }@
  				# xz_utils can't be built with gcc2, so we install it for
  				# primary gcc 8 architectures or gcc 2 hybrids.
  				!gcc2 @{ nano p7zip xz_utils }@
-@@ -166,7 +173,42 @@ rule DefineDefaultBuildProfiles
+@@ -198,7 +205,42 @@ rule DefineDefaultBuildProfiles
  					nano_x86@secondary_x86
  					p7zip_x86@secondary_x86
  					xz_utils_x86@secondary_x86
@@ -150,7 +150,7 @@ index ea7e15d9e5..b87aaa01a0 100644
  				;
  			AddHaikuImageSourcePackages
  				nano
-@@ -199,6 +241,96 @@ rule DefineDefaultBuildProfiles
+@@ -233,6 +275,96 @@ rule DefineDefaultBuildProfiles
  
  			AddOptionalHaikuImagePackages Development Git ;
  
@@ -244,14 +244,14 @@ index ea7e15d9e5..b87aaa01a0 100644
 +					"HAIKU_PACKAGING_ARCHS is $(HAIKU_PACKAGING_ARCHS)" ;
 +			}
 +
- 			# WebPositive can only built for x86_gcc2, x86 and x86_64
- 			if $(HAIKU_PACKAGING_ARCHS) in x86_gcc2 x86 x86_64 {
+ 			# WebPositive can only built for x86_gcc2, x86, x86_64 and arm64
+ 			if $(HAIKU_PACKAGING_ARCHS) in x86_gcc2 x86 x86_64 arm64 {
  				AddOptionalHaikuImagePackages WebPositive ;
 diff --git a/build/jam/images/definitions/minimum b/build/jam/images/definitions/minimum
-index 01fc18c..aa52792 100644
+index f7b3ba70df..f2965fcfd4 100644
 --- a/build/jam/images/definitions/minimum
 +++ b/build/jam/images/definitions/minimum
-@@ -85,6 +85,7 @@ SYSTEM_BIN = [ FFilterByBuildFeatures
+@@ -87,6 +87,7 @@ SYSTEM_BIN = [ FFilterByBuildFeatures
  	reindex
  	release
  	renice
@@ -260,10 +260,10 @@ index 01fc18c..aa52792 100644
  	resizefs
  	rmattr
 diff --git a/build/jam/images/definitions/regular b/build/jam/images/definitions/regular
-index 826668d6a7..71fc3dde0c 100644
+index 825903ff3e..17a9d31e3a 100644
 --- a/build/jam/images/definitions/regular
 +++ b/build/jam/images/definitions/regular
-@@ -189,6 +189,14 @@ SYSTEM_ADD_ONS_ACCELERANTS += [ FFilterByBuildFeatures
+@@ -192,6 +192,14 @@ SYSTEM_ADD_ONS_ACCELERANTS += [ FFilterByBuildFeatures
  	x86 @{
  		3dfx.accelerant
  		neomagic.accelerant
@@ -278,7 +278,7 @@ index 826668d6a7..71fc3dde0c 100644
  	}@ # x86
  ] ;
  
-@@ -304,6 +312,9 @@ SYSTEM_ADD_ONS_DRIVERS_GRAPHICS += [ FFilterByBuildFeatures
+@@ -309,6 +317,9 @@ SYSTEM_ADD_ONS_DRIVERS_GRAPHICS += [ FFilterByBuildFeatures
  	x86 @{
  		3dfx
  		neomagic
@@ -288,16 +288,15 @@ index 826668d6a7..71fc3dde0c 100644
  	}@ # x86
  ] ;
  
-@@ -344,7 +355,7 @@ SYSTEM_ADD_ONS_DRIVERS_POWER += [ FFilterByBuildFeatures
- 	acpi_ac@x86,x86_64
- 	acpi_battery@x86,x86_64
+@@ -351,6 +362,7 @@ SYSTEM_ADD_ONS_DRIVERS_POWER += [ FFilterByBuildFeatures
  	acpi_lid@x86,x86_64
--	axp288@x86,x86_64
+ 	apple_smc@x86,x86_64
+ 	axp288@x86,x86_64
 +	sony_ec@x86,x86_64
+ 	sony_snc@x86,x86_64
+ 	thinkpad_hkey@x86,x86_64
  ] ;
- 
- SYSTEM_ADD_ONS_FILE_SYSTEMS +=
-@@ -413,6 +424,10 @@ if $(TARGET_ARCH) = x86 || $(TARGET_ARCH) = x86_64 {
+@@ -421,6 +433,10 @@ if $(TARGET_ARCH) = x86 || $(TARGET_ARCH) = x86_64 {
  		06-4c-04:11045e50e2a617def5c2f6227cd6eaf0a565f0a5772b8da2422b432d77ed6a0f
  		# Skylake U and Y (Core 6th generation, mobile).
  		06-4e-03:2bbc1de08a66818f3f30f91e398d4ce0653a0a135954d4b12a9fe24d4da90819
@@ -309,10 +308,10 @@ index 826668d6a7..71fc3dde0c 100644
  		local parts = [ Match "([^:]*):(.*)" : $(file) ] ;
  		ucodeFiles += [ DownloadFile $(parts[1])
 diff --git a/build/jam/packages/Haiku b/build/jam/packages/Haiku
-index 21c5477b9c..2f3b1fcaca 100644
+index e7f886d9da..685e50bd5f 100644
 --- a/build/jam/packages/Haiku
 +++ b/build/jam/packages/Haiku
-@@ -120,11 +120,23 @@ AddFilesToPackage add-ons kernel interrupt_controllers :
+@@ -139,11 +139,23 @@ AddFilesToPackage add-ons kernel interrupt_controllers :
  	;
  AddFilesToPackage add-ons kernel power cpufreq :
  	amd_pstates@x86,x86_64
@@ -371,11 +370,11 @@ index d98c711fce..4019cb8fda 100644
 +	launch /bin/sh -c "mkdir -p /boot/system/settings/ssh; [ -f /boot/system/settings/ssh/sshd_config ] || cp /boot/system/data/openssh/sshd_config.default /boot/system/settings/ssh/sshd_config; [ -f /boot/system/settings/ssh/ssh_config ] || cp /boot/system/data/openssh/ssh_config.default /boot/system/settings/ssh/ssh_config; /boot/system/bin/ssh-keygen -A >/dev/null 2>&1; exec /boot/system/bin/sshd -D"
 +}
 diff --git a/data/launch/user b/data/launch/user
-index d15a4d1..60fefeb 100644
+index 132dd6a257..e1ee840b5e 100644
 --- a/data/launch/user
 +++ b/data/launch/user
-@@ -32,6 +32,13 @@ target desktop {
- 		no_safemode
+@@ -39,6 +39,13 @@ target desktop {
+ 		if file_exists /dev/sensor/accelerometer
  	}
  
 +	service x-vnd.Haiku-bluetooth_server {
@@ -388,7 +387,7 @@ index d15a4d1..60fefeb 100644
  	job user-bootscript {
  		launch /bin/sh ~/config/settings/boot/UserBootscript
  	}
-@@ -52,6 +59,16 @@ target desktop {
+@@ -59,6 +66,16 @@ target desktop {
  		requires x-vnd.Be-TSKB
  	}
  
@@ -405,30 +404,6 @@ index d15a4d1..60fefeb 100644
  	job create-installer-link {
  		# When run from a read-only medium a.k.a. live desktop
  		if {
-diff --git a/headers/os/device/USBKit.h b/headers/os/device/USBKit.h
-index cf97dc261b..64342a8160 100644
---- a/headers/os/device/USBKit.h
-+++ b/headers/os/device/USBKit.h
-@@ -386,6 +386,19 @@ public:
- 										bigtime_t timeout) const;
- 		status_t					StopIsochronousStream() const;
- 
-+		// QueueIsochronous()/WaitIsochronous() split IsochronousTransfer()
-+		// into a non-blocking submit step (returns a request ID) and a
-+		// separate blocking wait step, so a caller can have more than one
-+		// isochronous transfer genuinely outstanding with the host
-+		// controller at once -- queue several, then wait on each in
-+		// submission order. See their implementations for why that
-+		// matters for isochronous IN throughput specifically.
-+		int32						QueueIsochronous(void *data,
-+										size_t length,
-+										usb_iso_packet_descriptor *packetDescriptors,
-+										uint32 packetCount) const;
-+		ssize_t						WaitIsochronous(int32 requestID) const;
-+
- 		// These are convenience methods for getting and clearing the halt
- 		// state of an endpoint. They use the control pipe of the device to
- 		// send the corresponding requests.
 diff --git a/headers/posix/time.h b/headers/posix/time.h
 index 347cc80b2c..d1c9cfda9b 100644
 --- a/headers/posix/time.h
@@ -502,7 +477,7 @@ index 0000000000..5b5572699c
 +#endif	/* _BACKLIGHT_MODULE_H */
 diff --git a/headers/private/graphics/poulsbo/poulsbo.h b/headers/private/graphics/poulsbo/poulsbo.h
 new file mode 100644
-index 0000000..527ad8e
+index 0000000000..527ad8e274
 --- /dev/null
 +++ b/headers/private/graphics/poulsbo/poulsbo.h
 @@ -0,0 +1,202 @@
@@ -737,23 +712,11 @@ index 6e18d5b49d..f4ff730fa9 100644
  static inline bool
  timeval_to_timespec(const timeval& val, timespec& spec)
  {
-diff --git a/headers/private/net/NetServer.h b/headers/private/net/NetServer.h
-index 60df9e8af9..b07bc95216 100644
---- a/headers/private/net/NetServer.h
-+++ b/headers/private/net/NetServer.h
-@@ -21,6 +21,7 @@
- #define kMsgJoinNetwork				'JNnw'
- #define kMsgLeaveNetwork			'LVnw'
- #define kMsgAutoJoinNetwork			'AJnw'
-+#define kMsgAutoJoinNetworkResult	'AJnr'
- #define kMsgIsServiceRunning		'IRsv'
- 
- 
 diff --git a/src/add-ons/accelerants/Jamfile b/src/add-ons/accelerants/Jamfile
-index 9b6a99e650..2cc6e6c10e 100644
+index a46e4e18d6..1909da0884 100644
 --- a/src/add-ons/accelerants/Jamfile
 +++ b/src/add-ons/accelerants/Jamfile
-@@ -10,6 +10,7 @@ SubInclude HAIKU_TOP src add-ons accelerants intel_extreme ;
+@@ -11,6 +11,7 @@ SubInclude HAIKU_TOP src add-ons accelerants intel_extreme ;
  SubInclude HAIKU_TOP src add-ons accelerants matrox ;
  SubInclude HAIKU_TOP src add-ons accelerants neomagic ;
  SubInclude HAIKU_TOP src add-ons accelerants nvidia ;
@@ -763,7 +726,7 @@ index 9b6a99e650..2cc6e6c10e 100644
  SubInclude HAIKU_TOP src add-ons accelerants s3 ;
 diff --git a/src/add-ons/accelerants/poulsbo/Jamfile b/src/add-ons/accelerants/poulsbo/Jamfile
 new file mode 100644
-index 0000000..73e3107
+index 0000000000..73e3107aa0
 --- /dev/null
 +++ b/src/add-ons/accelerants/poulsbo/Jamfile
 @@ -0,0 +1,9 @@
@@ -778,7 +741,7 @@ index 0000000..73e3107
 +	;
 diff --git a/src/add-ons/accelerants/poulsbo/accelerant.c b/src/add-ons/accelerants/poulsbo/accelerant.c
 new file mode 100644
-index 0000000..64a0f8d
+index 0000000000..64a0f8d87e
 --- /dev/null
 +++ b/src/add-ons/accelerants/poulsbo/accelerant.c
 @@ -0,0 +1,1195 @@
@@ -1979,7 +1942,7 @@ index 0000000..64a0f8d
 +}
 diff --git a/src/add-ons/accelerants/poulsbo/overlay_regs.c b/src/add-ons/accelerants/poulsbo/overlay_regs.c
 new file mode 100644
-index 0000000..d4199e8
+index 0000000000..d4199e8ea0
 --- /dev/null
 +++ b/src/add-ons/accelerants/poulsbo/overlay_regs.c
 @@ -0,0 +1,524 @@
@@ -2509,7 +2472,7 @@ index 0000000..d4199e8
 +}
 diff --git a/src/add-ons/accelerants/poulsbo/overlay_regs.h b/src/add-ons/accelerants/poulsbo/overlay_regs.h
 new file mode 100644
-index 0000000..0418bd4
+index 0000000000..0418bd4c12
 --- /dev/null
 +++ b/src/add-ons/accelerants/poulsbo/overlay_regs.h
 @@ -0,0 +1,194 @@
@@ -2708,11 +2671,11 @@ index 0000000..0418bd4
 +
 +#endif
 diff --git a/src/add-ons/kernel/bluetooth/hci/bluetooth.cpp b/src/add-ons/kernel/bluetooth/hci/bluetooth.cpp
-index add69e32e1..c616bab9d2 100644
+index 5ffe0d1664..a2bd87255d 100644
 --- a/src/add-ons/kernel/bluetooth/hci/bluetooth.cpp
 +++ b/src/add-ons/kernel/bluetooth/hci/bluetooth.cpp
-@@ -470,7 +470,6 @@ bluetooth_std_ops(int32 op, ...)
- 			mutex_init(&sListLock, "bluetooth devices");
+@@ -531,7 +531,6 @@ bluetooth_std_ops(int32 op, ...)
+ 			}
  
  			// status = InitializeAclConnectionThread();
 -			ERROR("%s: Connection Thread error\n", __func__);
@@ -2770,10 +2733,10 @@ index 662e8890d1..d72cde9b74 100644
      return_ACPI_STATUS (Status);
  }
 diff --git a/src/add-ons/kernel/bus_managers/pci/pci.cpp b/src/add-ons/kernel/bus_managers/pci/pci.cpp
-index 98a4ff5894..f2d336f209 100644
+index 15518196c6..0d818781b3 100644
 --- a/src/add-ons/kernel/bus_managers/pci/pci.cpp
 +++ b/src/add-ons/kernel/bus_managers/pci/pci.cpp
-@@ -1796,13 +1796,31 @@ PCI::ReadConfig(uint8 domain, uint8 bus, uint8 device, uint8 function,
+@@ -2047,13 +2047,31 @@ PCI::ReadConfig(uint8 domain, uint8 bus, uint8 device, uint8 function,
  	if (device > (info->max_bus_devices - 1)
  		|| function > 7
  		|| (size != 1 && size != 2 && size != 4)
@@ -2807,7 +2770,7 @@ index 98a4ff5894..f2d336f209 100644
  	status_t status = (*info->controller->read_pci_config)(info->controller_cookie,
  		bus, device, function, offset, size, value);
  	if (status != B_OK) {
-@@ -1852,13 +1870,28 @@ PCI::WriteConfig(uint8 domain, uint8 bus, uint8 device, uint8 function,
+@@ -2103,13 +2121,28 @@ PCI::WriteConfig(uint8 domain, uint8 bus, uint8 device, uint8 function,
  	if (device > (info->max_bus_devices - 1)
  		|| function > 7
  		|| (size != 1 && size != 2 && size != 4)
@@ -2863,29 +2826,6 @@ index 7b9dd027e6..c509f78641 100644
  		}
  		ps2_service_notify_device_added(&ps2_device[PS2_DEVICE_KEYB]);
  	} else {
-diff --git a/src/add-ons/kernel/busses/usb/ehci.cpp b/src/add-ons/kernel/busses/usb/ehci.cpp
-index a8e44496c7..332f8bd40b 100644
---- a/src/add-ons/kernel/busses/usb/ehci.cpp
-+++ b/src/add-ons/kernel/busses/usb/ehci.cpp
-@@ -763,9 +763,15 @@ EHCI::EHCI(pci_info *info, pci_device_module_info* pci, pci_device* device, Stac
- 
- 		sitdPhysicalBase += sizeof(sitd_entry);
- 		itdPhysicalBase += sizeof(itd_entry);
--		if ((sitdPhysicalBase & 0x10) != 0 || (itdPhysicalBase & 0x10) != 0)
--			panic("physical base for entry %" B_PRId32 " not aligned on 32\n",
--				i);
-+		// 0x1f, not 0x10: the old mask tested one bit of the five that
-+		// have to be clear, so a descriptor misaligned by 4, 8 or 16 bytes
-+		// could pass it and be handed to the controller anyway.
-+		if ((sitdPhysicalBase & 0x1f) != 0 || (itdPhysicalBase & 0x1f) != 0) {
-+			panic("physical base for entry %" B_PRId32 " not aligned on 32: "
-+				"itd 0x%" B_PRIx32 " (size %lu), sitd 0x%" B_PRIx32
-+				" (size %lu)\n", i, itdPhysicalBase, sizeof(itd_entry),
-+				sitdPhysicalBase, sizeof(sitd_entry));
-+		}
- 	}
- 
- 	// build flat interrupt tree
 diff --git a/src/add-ons/kernel/busses/usb/ehci_hardware.h b/src/add-ons/kernel/busses/usb/ehci_hardware.h
 index 2d9c2deb15..a4aada8b35 100644
 --- a/src/add-ons/kernel/busses/usb/ehci_hardware.h
@@ -2934,61 +2874,42 @@ index 330b28f4e7..9cd61cb410 100644
  	uint32		num_channels;
  	uint32		buffer_length;	/* size of buffer in samples */
 diff --git a/src/add-ons/kernel/drivers/audio/hda/hda_codec.cpp b/src/add-ons/kernel/drivers/audio/hda/hda_codec.cpp
-index 9a16e9de91..4cc1ff9c63 100644
+index 5d2cd398ad..feaa8d2267 100644
 --- a/src/add-ons/kernel/drivers/audio/hda/hda_codec.cpp
 +++ b/src/add-ons/kernel/drivers/audio/hda/hda_codec.cpp
-@@ -1465,9 +1465,39 @@ hda_audio_group_get_widgets(hda_audio_group* audioGroup, hda_stream* stream)
- 				hda_send_verbs(audioGroup->codec, &verb, NULL, 1);
- 			}
- 			if (widget.capabilities.input_amplifier != 0) {
-+				// Capture amplifiers are left at their 0 dB offset, which is
-+				// silence-adjacent for an electret internal microphone: the
-+				// ADC then only ever sees the noise floor. Measured on this
-+				// machine against a steady source, recording the same audio:
+@@ -1547,6 +1547,31 @@ hda_audio_group_get_widgets(hda_audio_group* audioGroup, hda_stream* stream)
+ 					gain = (gain + (AMP_CAP_NUM_STEPS(caps)
+ 						- AMP_CAP_OFFSET(caps)) / 2) & AMP_GAIN_MASK;
+ 				}
++				// RenkuOS vaio-p: the capture converters are left at their
++				// 0 dB offset too, which is silence-adjacent for this
++				// machine's electret internal microphone: the ADC then only
++				// ever sees the noise floor. Measured against a steady
++				// source, recording the same audio:
 +				//
 +				//   0 dB (offset only) : -59 dBFS RMS -- noise floor
 +				//   +22 dB (2/3 range) : -46 dBFS RMS -- audible but thin
 +				//   +34 dB (near max)  : -24 dBFS RMS, -7 dBFS peak
 +				//
 +				// The top of the range still leaves ~7 dB of headroom, so aim
-+				// there rather than at some cautious fraction: a microphone
-+				// preamplifier exists to be used, and a too-quiet capture
-+				// cannot be recovered afterwards while a slightly hot one can
-+				// be turned down. One step is kept in reserve, and amplifiers
-+				// that cannot boost at all keep their offset untouched.
-+				uint32 inputGain
-+					= AMP_CAP_OFFSET(widget.capabilities.input_amplifier);
-+				uint32 numSteps
-+					= AMP_CAP_NUM_STEPS(widget.capabilities.input_amplifier);
-+
++				// there: a too-quiet capture cannot be recovered afterwards
++				// while a slightly hot one can be turned down. One step is
++				// kept in reserve, and amplifiers that cannot boost keep
++				// their offset.
++				//
 +				// Only the capture converters. A pin widget's *input*
 +				// amplifier is the last stage on the way out to the speaker,
 +				// not a capture control, so boosting those alters playback --
 +				// which is exactly what an earlier version of this did, and
 +				// it silenced output entirely.
-+				if (widget.type == WT_AUDIO_INPUT && numSteps > inputGain)
-+					inputGain = numSteps - 1;
-+
++				if (widget.type == WT_AUDIO_INPUT
++					&& AMP_CAP_NUM_STEPS(caps) > gain) {
++					gain = (AMP_CAP_NUM_STEPS(caps) - 1) & AMP_GAIN_MASK;
++				}
  				TRACE("UNMUTE/SET INPUT GAIN widget %" B_PRIu32 " "
--					"(offset %" B_PRIu32 ")\n", widget.node_id,
--					AMP_CAP_OFFSET(widget.capabilities.input_amplifier));
-+					"(offset %" B_PRIu32 ", steps %" B_PRIu32 ", using %"
-+					B_PRIu32 ")\n", widget.node_id,
-+					AMP_CAP_OFFSET(widget.capabilities.input_amplifier),
-+					numSteps, inputGain);
- 				for (uint32 i = 0; i < widget.num_inputs; i++) {
- 					corb_t verb = MAKE_VERB(audioGroup->codec->addr,
- 						widget.node_id,
-@@ -1476,7 +1506,7 @@ hda_audio_group_get_widgets(hda_audio_group* audioGroup, hda_stream* stream)
- 							| AMP_SET_RIGHT_CHANNEL
- 							| AMP_SET_INPUT_INDEX(i)
- 							| ((widget.active_input == (int32)i) ? 0 : AMP_MUTE)
--							| AMP_CAP_OFFSET(widget.capabilities.input_amplifier));
-+							| inputGain);
- 					hda_send_verbs(audioGroup->codec, &verb, NULL, 1);
- 				}
- 			}
-@@ -1496,6 +1526,26 @@ hda_audio_group_get_widgets(hda_audio_group* audioGroup, hda_stream* stream)
+ 					"(gain %" B_PRIu32 ")\n", widget.node_id, gain);
+ 				// On CS4208, input pin complexes have no upstream connection
+@@ -1586,6 +1611,26 @@ hda_audio_group_get_widgets(hda_audio_group* audioGroup, hda_stream* stream)
  			stream->sample_rate &= widget.d.io.rates;
  		}
  
@@ -3016,10 +2937,10 @@ index 9a16e9de91..4cc1ff9c63 100644
  	}
  
 diff --git a/src/add-ons/kernel/drivers/audio/hda/hda_multi_audio.cpp b/src/add-ons/kernel/drivers/audio/hda/hda_multi_audio.cpp
-index 795fd7f2f2..5e06e43b8c 100644
+index b2b77c9d41..3832dbb490 100644
 --- a/src/add-ons/kernel/drivers/audio/hda/hda_multi_audio.cpp
 +++ b/src/add-ons/kernel/drivers/audio/hda/hda_multi_audio.cpp
-@@ -160,17 +160,21 @@ get_description(hda_audio_group* audioGroup, multi_description* data)
+@@ -163,17 +163,21 @@ get_description(hda_audio_group* audioGroup, multi_description* data)
  		memcpy(data->channels, &sChannels, sizeof(sChannels));
  	}
  
@@ -3045,7 +2966,7 @@ index 795fd7f2f2..5e06e43b8c 100644
  	} else {
  		data->input_rates = 0;
  		data->input_formats = 0;
-@@ -246,29 +250,92 @@ get_global_format(hda_audio_group* audioGroup, multi_format_info* data)
+@@ -249,29 +253,92 @@ get_global_format(hda_audio_group* audioGroup, multi_format_info* data)
  }
  
  
@@ -3158,325 +3079,8 @@ index 795fd7f2f2..5e06e43b8c 100644
  
  	return B_OK;
  }
-diff --git a/src/add-ons/kernel/drivers/bus/usb/usb_raw.cpp b/src/add-ons/kernel/drivers/bus/usb/usb_raw.cpp
-index f70a9e36c3..cdac5fc8a0 100644
---- a/src/add-ons/kernel/drivers/bus/usb/usb_raw.cpp
-+++ b/src/add-ons/kernel/drivers/bus/usb/usb_raw.cpp
-@@ -38,6 +38,40 @@ struct raw_stream;
- // and sound on two endpoints of the same device.
- #define MAX_STREAMS				4
- 
-+// Isochronous capture needs 2 requests genuinely in flight at once: EHCI
-+// only avoids a multi-millisecond schedule gap between one isochronous
-+// submission and the next when the new one is queued *before* the
-+// previous one has completed and been removed from the pending list (see
-+// EHCI::SubmitIsochronous()'s fNextStartingFrame chaining). Waiting for
-+// one ISOCHRONOUS_TRANSFER ioctl to fully complete before issuing the
-+// next -- which sharing the single device->notify/status/actual_length
-+// below would force, since a second concurrent call would corrupt those
-+// fields -- guarantees that gap on every single submission. These two
-+// slots give isochronous callers their own private completion state so
-+// two threads can have a transfer outstanding at the same time; every
-+// other transfer type (control/interrupt/bulk) is untouched and keeps
-+// using the single notify/status/actual_length fields below as before.
-+typedef struct {
-+	sem_id				notify;
-+	status_t			status;
-+	size_t				actual_length;
-+	bool				in_use;
-+
-+	// Only populated/used by the QUEUE_ISOCHRONOUS + WAIT_ISOCHRONOUS
-+	// pair: QUEUE submits and returns immediately, so the descriptor
-+	// buffer and the userland destination to eventually copy them back
-+	// to have to survive until the matching WAIT call runs (arbitrarily
-+	// later, from the caller's perspective) instead of being freed/
-+	// copied back before the ioctl returns like the plain, blocking
-+	// ISOCHRONOUS_TRANSFER does.
-+	usb_iso_packet_descriptor *packetDescriptors;
-+	usb_iso_packet_descriptor *userPacketDescriptors;
-+	size_t				descriptorsSize;
-+	usb_pipe			endpointHandle;
-+} iso_slot;
-+
-+#define USB_RAW_ISO_SLOT_COUNT 2
-+
- typedef struct {
- 	usb_device			device;
- 	mutex				lock;
-@@ -51,6 +85,9 @@ typedef struct {
- 	sem_id				notify;
- 	status_t			status;
- 	size_t				actual_length;
-+
-+	mutex				isoSlotLock;
-+	iso_slot			isoSlots[USB_RAW_ISO_SLOT_COUNT];
- } raw_device;
- 
- int32 api_version = B_CUR_DRIVER_API_VERSION;
-@@ -79,6 +116,22 @@ usb_raw_device_added(usb_device newDevice, void **cookie)
- 		return B_NO_MORE_SEMS;
- 	}
- 
-+	mutex_init(&device->isoSlotLock, "usb_raw iso slot lock");
-+	for (int i = 0; i < USB_RAW_ISO_SLOT_COUNT; i++) {
-+		device->isoSlots[i].in_use = false;
-+		device->isoSlots[i].notify = create_sem(0, "usb_raw iso slot notify");
-+		if (device->isoSlots[i].notify < B_OK) {
-+			for (int j = 0; j < i; j++)
-+				delete_sem(device->isoSlots[j].notify);
-+			mutex_destroy(&device->isoSlotLock);
-+			delete_sem(device->notify);
-+			mutex_destroy(&device->lock);
-+			mutex_destroy(&device->stream_lock);
-+			free(device);
-+			return B_NO_MORE_SEMS;
-+		}
-+	}
-+
- 	char deviceName[64];
- 	memcpy(deviceName, &newDevice, sizeof(usb_device));
- 	if (gUSBModule->usb_ioctl('DNAM', deviceName, sizeof(deviceName)) >= B_OK) {
-@@ -168,6 +221,9 @@ usb_raw_device_removed(void *cookie)
- 		mutex_destroy(&device->lock);
- 		mutex_destroy(&device->stream_lock);
- 		delete_sem(device->notify);
-+		mutex_destroy(&device->isoSlotLock);
-+		for (int i = 0; i < USB_RAW_ISO_SLOT_COUNT; i++)
-+			delete_sem(device->isoSlots[i].notify);
- 		free(device);
- 	}
- 
-@@ -284,6 +340,9 @@ usb_raw_free(void *cookie)
- 		mutex_destroy(&device->lock);
- 		mutex_destroy(&device->stream_lock);
- 		delete_sem(device->notify);
-+		mutex_destroy(&device->isoSlotLock);
-+		for (int i = 0; i < USB_RAW_ISO_SLOT_COUNT; i++)
-+			delete_sem(device->isoSlots[i].notify);
- 		free(device);
- 	}
- 
-@@ -344,6 +403,18 @@ usb_raw_callback(void *cookie, status_t status, void *data, size_t actualLength)
- }
- 
- 
-+static void
-+usb_raw_iso_callback(void *cookie, status_t status, void *data,
-+	size_t actualLength)
-+{
-+	TRACE((DRIVER_NAME": iso_callback()\n"));
-+	iso_slot *slot = (iso_slot *)cookie;
-+	slot->status = raw_status_for(status);
-+	slot->actual_length = actualLength;
-+	release_sem(slot->notify);
-+}
-+
-+
- //
- //#pragma mark - isochronous streams
- //
-@@ -1529,6 +1600,156 @@ usb_raw_ioctl(void *cookie, uint32 op, void *buffer, size_t length)
- 			break;
- 		}
- 
-+		case B_USB_RAW_COMMAND_QUEUE_ISOCHRONOUS:
-+		{
-+			if (length < sizeof(command.isochronous))
-+				return B_BUFFER_OVERFLOW;
-+
-+			status = B_OK;
-+			const usb_configuration_info *configurationInfo =
-+				gUSBModule->get_configuration(device->device);
-+			if (configurationInfo == NULL) {
-+				command.transfer.status = B_USB_RAW_STATUS_INVALID_CONFIGURATION;
-+				break;
-+			}
-+
-+			if (command.transfer.interface >= configurationInfo->interface_count) {
-+				command.transfer.status = B_USB_RAW_STATUS_INVALID_INTERFACE;
-+				break;
-+			}
-+
-+			const usb_interface_info *interfaceInfo =
-+				configurationInfo->interface[command.transfer.interface].active;
-+			if (interfaceInfo == NULL) {
-+				command.transfer.status = B_USB_RAW_STATUS_ABORTED;
-+				break;
-+			}
-+
-+			if (command.transfer.endpoint >= interfaceInfo->endpoint_count) {
-+				command.transfer.status = B_USB_RAW_STATUS_INVALID_ENDPOINT;
-+				break;
-+			}
-+
-+			const usb_endpoint_info *endpointInfo =
-+				&interfaceInfo->endpoint[command.transfer.endpoint];
-+			if (!endpointInfo->handle) {
-+				command.transfer.status = B_USB_RAW_STATUS_INVALID_ENDPOINT;
-+				break;
-+			}
-+
-+			size_t descriptorsSize = sizeof(usb_iso_packet_descriptor)
-+				* command.isochronous.packet_count;
-+			usb_iso_packet_descriptor *packetDescriptors
-+				= (usb_iso_packet_descriptor *)malloc(descriptorsSize);
-+			if (packetDescriptors == NULL) {
-+				command.transfer.status = B_USB_RAW_STATUS_NO_MEMORY;
-+				command.transfer.length = 0;
-+				break;
-+			}
-+			MemoryDeleter descriptorsDeleter(packetDescriptors);
-+
-+			if (!IS_USER_ADDRESS(command.isochronous.data)
-+				|| !IS_USER_ADDRESS(command.isochronous.packet_descriptors)
-+				|| user_memcpy(packetDescriptors,
-+					command.isochronous.packet_descriptors,
-+					descriptorsSize) != B_OK) {
-+				return B_BAD_ADDRESS;
-+			}
-+
-+			int slotIndex = -1;
-+			mutex_lock(&device->isoSlotLock);
-+			for (int i = 0; i < USB_RAW_ISO_SLOT_COUNT; i++) {
-+				if (!device->isoSlots[i].in_use) {
-+					device->isoSlots[i].in_use = true;
-+					slotIndex = i;
-+					break;
-+				}
-+			}
-+			mutex_unlock(&device->isoSlotLock);
-+
-+			if (slotIndex < 0) {
-+				// Every slot already has a request outstanding -- the
-+				// caller must WAIT_ISOCHRONOUS on one of its existing
-+				// requests before queuing another.
-+				command.transfer.status = B_USB_RAW_STATUS_FAILED;
-+				command.transfer.length = 0;
-+				command.isochronous.request_id = -1;
-+				break;
-+			}
-+
-+			iso_slot *slot = &device->isoSlots[slotIndex];
-+			slot->packetDescriptors = packetDescriptors;
-+			slot->userPacketDescriptors = command.isochronous.packet_descriptors;
-+			slot->descriptorsSize = descriptorsSize;
-+			slot->endpointHandle = endpointInfo->handle;
-+
-+			status_t submitStatus = gUSBModule->queue_isochronous(
-+				endpointInfo->handle, command.isochronous.data,
-+				command.isochronous.length, packetDescriptors,
-+				command.isochronous.packet_count, NULL, 0,
-+				usb_raw_iso_callback, slot);
-+
-+			if (submitStatus < B_OK) {
-+				command.transfer.status = B_USB_RAW_STATUS_FAILED;
-+				command.transfer.length = 0;
-+				command.isochronous.request_id = -1;
-+				mutex_lock(&device->isoSlotLock);
-+				slot->in_use = false;
-+				mutex_unlock(&device->isoSlotLock);
-+				break;
-+			}
-+
-+			// Ownership of packetDescriptors now belongs to the slot
-+			// (freed at WAIT_ISOCHRONOUS time, once the transfer using
-+			// it has actually completed) -- don't free it when this
-+			// scope exits.
-+			descriptorsDeleter.Detach();
-+
-+			command.transfer.status = B_USB_RAW_STATUS_SUCCESS;
-+			command.isochronous.request_id = slotIndex;
-+			break;
-+		}
-+
-+		case B_USB_RAW_COMMAND_WAIT_ISOCHRONOUS:
-+		{
-+			if (length < sizeof(command.isochronous))
-+				return B_BUFFER_OVERFLOW;
-+
-+			status = B_OK;
-+			int32 slotIndex = command.isochronous.request_id;
-+			if (slotIndex < 0 || slotIndex >= USB_RAW_ISO_SLOT_COUNT
-+				|| !device->isoSlots[slotIndex].in_use) {
-+				command.transfer.status = B_USB_RAW_STATUS_INVALID_ENDPOINT;
-+				break;
-+			}
-+
-+			iso_slot *slot = &device->isoSlots[slotIndex];
-+			status = acquire_sem_etc(slot->notify, 1, B_KILL_CAN_INTERRUPT, 0);
-+			if (status != B_OK) {
-+				gUSBModule->cancel_queued_transfers(slot->endpointHandle);
-+				acquire_sem(slot->notify);
-+			}
-+
-+			command.transfer.status = slot->status;
-+			command.transfer.length = slot->actual_length;
-+
-+			if (command.transfer.status == B_OK)
-+				status = B_OK;
-+			if (user_memcpy(slot->userPacketDescriptors,
-+					slot->packetDescriptors, slot->descriptorsSize) != B_OK) {
-+				status = B_BAD_ADDRESS;
-+			}
-+
-+			free(slot->packetDescriptors);
-+			slot->packetDescriptors = NULL;
-+
-+			mutex_lock(&device->isoSlotLock);
-+			slot->in_use = false;
-+			mutex_unlock(&device->isoSlotLock);
-+
-+			break;
-+		}
-+
- 		case B_USB_RAW_COMMAND_ISOCHRONOUS_STREAM_START:
- 		{
- 			if (length < sizeof(command.stream_start))
-diff --git a/src/add-ons/kernel/drivers/bus/usb/usb_raw.h b/src/add-ons/kernel/drivers/bus/usb/usb_raw.h
-index 52fa80054b..2b2280c56a 100644
---- a/src/add-ons/kernel/drivers/bus/usb/usb_raw.h
-+++ b/src/add-ons/kernel/drivers/bus/usb/usb_raw.h
-@@ -49,7 +49,26 @@ typedef enum {
- 		// of them); the _ENDPOINT ones name the endpoint, as a device can
- 		// stream on several (a camera's video and sound)
- 	B_USB_RAW_COMMAND_ISOCHRONOUS_STREAM_READ_ENDPOINT,
--	B_USB_RAW_COMMAND_ISOCHRONOUS_STREAM_STOP_ENDPOINT
-+	B_USB_RAW_COMMAND_ISOCHRONOUS_STREAM_STOP_ENDPOINT,
-+
-+	// Submit-then-wait split of ISOCHRONOUS_TRANSFER: QUEUE returns
-+	// immediately with isochronous.request_id identifying the request
-+	// (instead of blocking for completion like ISOCHRONOUS_TRANSFER
-+	// does), and a later WAIT call (passing that same request_id back in)
-+	// blocks for that specific request's completion and fills in the
-+	// result fields exactly like ISOCHRONOUS_TRANSFER would have. This
-+	// lets one caller have two isochronous transfers genuinely
-+	// outstanding at once -- submit both, then wait on each in turn --
-+	// which matters for isochronous IN specifically: the host controller
-+	// can schedule a second submission to start immediately where the
-+	// first one's schedule range ends only if it's queued before the
-+	// first completes (see EHCI::SubmitIsochronous's fNextStartingFrame
-+	// chaining); waiting for each transfer to fully finish before
-+	// queuing the next guarantees a scheduling gap between every pair of
-+	// submissions, during which an isochronous IN device keeps
-+	// transmitting into microframes nothing was scheduled to receive.
-+	B_USB_RAW_COMMAND_QUEUE_ISOCHRONOUS = 0x6000,
-+	B_USB_RAW_COMMAND_WAIT_ISOCHRONOUS
- } usb_raw_command_id;
- 
- 
-@@ -208,6 +227,10 @@ typedef union {
- 		size_t							length;
- 		usb_iso_packet_descriptor		*packet_descriptors;
- 		uint32							packet_count;
-+		// Only used by QUEUE_ISOCHRONOUS (out: identifies this request)
-+		// and WAIT_ISOCHRONOUS (in: which request to wait for). Unused
-+		// by the plain (submit-and-block) ISOCHRONOUS_TRANSFER.
-+		int32							request_id;
- 	} isochronous;
- 
- 	struct {
 diff --git a/src/add-ons/kernel/drivers/graphics/Jamfile b/src/add-ons/kernel/drivers/graphics/Jamfile
-index 6a12b9aa07..35b04a0f39 100644
+index 7b73d32cd8..59529bbdf0 100644
 --- a/src/add-ons/kernel/drivers/graphics/Jamfile
 +++ b/src/add-ons/kernel/drivers/graphics/Jamfile
 @@ -11,6 +11,7 @@ SubInclude HAIKU_TOP src add-ons kernel drivers graphics intel_extreme ;
@@ -3489,7 +3093,7 @@ index 6a12b9aa07..35b04a0f39 100644
  SubInclude HAIKU_TOP src add-ons kernel drivers graphics s3 ;
 diff --git a/src/add-ons/kernel/drivers/graphics/poulsbo/Jamfile b/src/add-ons/kernel/drivers/graphics/poulsbo/Jamfile
 new file mode 100644
-index 0000000..aaebc21
+index 0000000000..aaebc2150f
 --- /dev/null
 +++ b/src/add-ons/kernel/drivers/graphics/poulsbo/Jamfile
 @@ -0,0 +1,8 @@
@@ -3503,7 +3107,7 @@ index 0000000..aaebc21
 +	;
 diff --git a/src/add-ons/kernel/drivers/graphics/poulsbo/poulsbo.c b/src/add-ons/kernel/drivers/graphics/poulsbo/poulsbo.c
 new file mode 100644
-index 0000000..082af4c
+index 0000000000..082af4cd34
 --- /dev/null
 +++ b/src/add-ons/kernel/drivers/graphics/poulsbo/poulsbo.c
 @@ -0,0 +1,626 @@
@@ -4405,32 +4009,16 @@ index 8302153b47..eb05df258a 100644
  	HAL_BUS_HANDLE		sc_sh;		/* bus space handle */
  	bus_dma_tag_t		sc_dmat;	/* bus DMA tag */
 diff --git a/src/add-ons/kernel/drivers/power/Jamfile b/src/add-ons/kernel/drivers/power/Jamfile
-index 94511607f1..5ee1854d93 100644
+index fe6a369200..3c9da7bd1e 100644
 --- a/src/add-ons/kernel/drivers/power/Jamfile
 +++ b/src/add-ons/kernel/drivers/power/Jamfile
-@@ -10,3 +10,4 @@ SubInclude HAIKU_TOP src add-ons kernel drivers power axp288 ;
- SubInclude HAIKU_TOP src add-ons kernel drivers power intel_energy ;
+@@ -13,5 +13,6 @@ SubInclude HAIKU_TOP src add-ons kernel drivers power intel_energy ;
+ SubInclude HAIKU_TOP src add-ons kernel drivers power intel_cpu_thermal ;
  SubInclude HAIKU_TOP src add-ons kernel drivers power jh7110_thermal ;
  SubInclude HAIKU_TOP src add-ons kernel drivers power pch_thermal ;
 +SubInclude HAIKU_TOP src add-ons kernel drivers power sony_ec ;
-diff --git a/src/add-ons/kernel/drivers/power/acpi_lid/acpi_lid.cpp b/src/add-ons/kernel/drivers/power/acpi_lid/acpi_lid.cpp
-index dbe94dc8db..b6ebe17afc 100644
---- a/src/add-ons/kernel/drivers/power/acpi_lid/acpi_lid.cpp
-+++ b/src/add-ons/kernel/drivers/power/acpi_lid/acpi_lid.cpp
-@@ -118,6 +118,13 @@ acpi_lid_read(void* _cookie, off_t position, void *buf, size_t* num_bytes)
- 	if (*num_bytes < 1)
- 		return B_IO_ERROR;
- 
-+	// Note: deliberately no "position > 0 means EOF" check here. The consumer
-+	// (power_daemon's LidMonitor) keeps a single descriptor open and reads from
-+	// it once per notification, so its file position keeps advancing. With an
-+	// EOF check, every read after the first one returned 0 bytes without ever
-+	// clearing "updated" below -- leaving the select pool permanently
-+	// signalled, which spun power_daemon at 100% CPU from the first lid-open
-+	// onwards. acpi_button has always worked this way.
- 	if (user_memcpy(buf, &device->last_status, sizeof(uint8)) < B_OK)
- 		return B_BAD_ADDRESS;
- 
+ SubInclude HAIKU_TOP src add-ons kernel drivers power sony_snc ;
+ SubInclude HAIKU_TOP src add-ons kernel drivers power thinkpad_hkey ;
 diff --git a/src/add-ons/kernel/drivers/power/sony_ec/Jamfile b/src/add-ons/kernel/drivers/power/sony_ec/Jamfile
 new file mode 100644
 index 0000000000..f7d6080a04
@@ -4446,10 +4034,10 @@ index 0000000000..f7d6080a04
 +	;
 diff --git a/src/add-ons/kernel/drivers/power/sony_ec/sony_ec.cpp b/src/add-ons/kernel/drivers/power/sony_ec/sony_ec.cpp
 new file mode 100644
-index 0000000000..8e2760c67c
+index 0000000000..98c786207e
 --- /dev/null
 +++ b/src/add-ons/kernel/drivers/power/sony_ec/sony_ec.cpp
-@@ -0,0 +1,776 @@
+@@ -0,0 +1,781 @@
 +/*
 + * Copyright 2026, Haiku, Inc. All rights reserved.
 + * Distributed under the terms of the MIT License.
@@ -5052,7 +4640,12 @@ index 0000000000..8e2760c67c
 +	}
 +
 +	TRACE("found Sony SNC device (%s)\n", hid);
-+	return 0.6;
++	// RenkuOS also ships sony_snc for the same SNY5001 device, at 0.6. The
++	// device manager attaches only the best driver, and on a tie whichever
++	// it finds first, so this one bids higher: it carries what this model
++	// needs and sony_snc does not (the SCH brightness register, the radio
++	// and Bluetooth power sub-functions, the backlight module).
++	return 0.7;
 +}
 +
 +
@@ -5227,7 +4820,7 @@ index 0000000000..8e2760c67c
 +	NULL
 +};
 diff --git a/src/add-ons/kernel/file_systems/bfs/Volume.cpp b/src/add-ons/kernel/file_systems/bfs/Volume.cpp
-index e3261ce..e1ecc88 100644
+index 17723eac51..51ad44f2bb 100644
 --- a/src/add-ons/kernel/file_systems/bfs/Volume.cpp
 +++ b/src/add-ons/kernel/file_systems/bfs/Volume.cpp
 @@ -215,6 +215,16 @@ Volume::Mount(const char* deviceName, uint32 flags)
@@ -5247,7 +4840,7 @@ index e3261ce..e1ecc88 100644
  	// set the current log pointers, so that journaling will work correctly
  	fLogStart = fSuperBlock.LogStart();
  	fLogEnd = fSuperBlock.LogEnd();
-@@ -403,6 +413,177 @@ Volume::AllocateForInode(Transaction& transaction, const Inode* parent,
+@@ -404,6 +414,177 @@ Volume::AllocateForInode(Transaction& transaction, const Inode* parent,
  }
  
  
@@ -5426,10 +5019,10 @@ index e3261ce..e1ecc88 100644
  Volume::WriteSuperBlock()
  {
 diff --git a/src/add-ons/kernel/file_systems/bfs/Volume.h b/src/add-ons/kernel/file_systems/bfs/Volume.h
-index 245bf82..4ad8eea 100644
+index 2ceb2f8bd3..6fa4a53aa9 100644
 --- a/src/add-ons/kernel/file_systems/bfs/Volume.h
 +++ b/src/add-ons/kernel/file_systems/bfs/Volume.h
-@@ -149,6 +149,8 @@ public:
+@@ -158,6 +158,8 @@ public:
  
  private:
  			status_t		_EraseUnusedBootBlock();
@@ -5439,7 +5032,7 @@ index 245bf82..4ad8eea 100644
  protected:
  			fs_volume*		fVolume;
 diff --git a/src/add-ons/kernel/file_systems/bfs/bfs.h b/src/add-ons/kernel/file_systems/bfs/bfs.h
-index 3546b2094d..c046ab3e9a 100644
+index 86ba016545..2193e53667 100644
 --- a/src/add-ons/kernel/file_systems/bfs/bfs.h
 +++ b/src/add-ons/kernel/file_systems/bfs/bfs.h
 @@ -192,6 +192,12 @@ class Volume;
@@ -5562,10 +5155,10 @@ index f3a89dd885..0e5d34538d 100644
  	return (cpu_to_sle64(units));
  }
 diff --git a/src/add-ons/kernel/file_systems/packagefs/kernel_interface.cpp b/src/add-ons/kernel/file_systems/packagefs/kernel_interface.cpp
-index 255f817b26..f35b4d417d 100644
+index fb0cfa400e..863b92c7d7 100644
 --- a/src/add-ons/kernel/file_systems/packagefs/kernel_interface.cpp
 +++ b/src/add-ons/kernel/file_systems/packagefs/kernel_interface.cpp
-@@ -483,6 +483,23 @@ packagefs_read(fs_volume* fsVolume, fs_vnode* fsNode, void* _cookie,
+@@ -500,6 +500,23 @@ packagefs_read(fs_volume* fsVolume, fs_vnode* fsNode, void* _cookie,
  	if ((cookie->openMode & O_RWMASK) != O_RDONLY)
  		return EBADF;
  
@@ -5623,544 +5216,6 @@ index 4986c56211..360387ea0e 100644
  		|| (a.tv_sec == b.tv_sec && a.tv_nsec < b.tv_nsec);
  }
  
-diff --git a/src/add-ons/kernel/network/datalink_protocols/arp/arp.cpp b/src/add-ons/kernel/network/datalink_protocols/arp/arp.cpp
-index 8a54c60d17..2b8f15048f 100644
---- a/src/add-ons/kernel/network/datalink_protocols/arp/arp.cpp
-+++ b/src/add-ons/kernel/network/datalink_protocols/arp/arp.cpp
-@@ -45,6 +45,12 @@
- #	define TRACE(x) ;
- #endif
- 
-+#define FMT_IPv4 "%d.%d.%d.%d"
-+#define PRINTF_IPv4(addr) (addr) >> 24, ((addr) >> 16) & 0xFF, ((addr) >> 8) & 0xFF, (addr) & 0xFF
-+
-+#define FMT_MAC "%02x:%02x:%02x:%02x:%02x:%02x"
-+#define PRINTF_MAC(addr) (addr)[0], (addr)[1], (addr)[2], (addr)[3], (addr)[4], (addr)[5]
-+
- 
- struct arp_header {
- 	uint16		hardware_type;
-@@ -109,6 +115,9 @@ struct arp_entry {
- #define ARP_REJECT_TIMEOUT	20000000LL			// 20 seconds
- #define ARP_REQUEST_TIMEOUT	1000000LL			// 1 second
- 
-+#define ARP_MAX_ENTRIES		4096
-+	// limit for entries that are not local, published or permanent
-+
- struct arp_protocol : net_datalink_protocol {
- 	sockaddr_dl	hardware_address;
- 	in_addr_t	local_address;
-@@ -156,35 +165,6 @@ static AddressCache* sCache;
- static mutex sCacheLock;
- 
- 
--#ifdef TRACE_ARP
--
--
--const char*
--mac_to_string(uint8* address)
--{
--	static char buffer[20];
--	snprintf(buffer, sizeof(buffer), "%02x:%02x:%02x:%02x:%02x:%02x",
--		address[0], address[1], address[2], address[3], address[4], address[5]);
--	return buffer;
--}
--
--
--const char*
--inet_to_string(in_addr_t address)
--{
--	static char buffer[20];
--
--	unsigned int hostAddress = ntohl(address);
--	snprintf(buffer, sizeof(buffer), "%d.%d.%d.%d",
--		hostAddress >> 24, (hostAddress >> 16) & 0xff,
--		(hostAddress >> 8) & 0xff, hostAddress & 0xff);
--	return buffer;
--}
--
--
--#endif	// TRACE_ARP
--
--
- static net_buffer*
- get_request_buffer(arp_entry* entry)
- {
-@@ -263,6 +243,12 @@ arp_entry::Add(in_addr_t protocolAddress, sockaddr_dl *hardwareAddress,
- {
- 	ASSERT_LOCKED_MUTEX(&sCacheLock);
- 
-+	// Do not let learned or pending entries grow the cache without bounds
-+	if ((flags & (ARP_FLAG_LOCAL | ARP_FLAG_PUBLISH | ARP_FLAG_PERMANENT)) == 0
-+		&& sCache->CountElements() >= ARP_MAX_ENTRIES) {
-+		return NULL;
-+	}
-+
- 	arp_entry *entry = new (std::nothrow) arp_entry;
- 	if (entry == NULL)
- 		return NULL;
-@@ -305,6 +291,7 @@ arp_entry::~arp_entry()
- 	sStackModule->cancel_timer(&timer);
- 	sStackModule->wait_for_timer(&timer);
- 
-+	delete_request_buffer(this);
- 	ClearQueue();
- }
- 
-@@ -334,7 +321,7 @@ arp_entry::MarkFailed()
- void
- arp_entry::MarkValid()
- {
--	TRACE(("ARP entry %p Marked as VALID, have %li packets queued.\n", this,
-+	TRACE(("ARP entry %p Marked as VALID, have %" B_PRIu32 " packets queued.\n", this,
- 		queue.Count()));
- 
- 	flags = (flags & ~ARP_FLAG_REJECT) | ARP_FLAG_VALID;
-@@ -348,7 +335,10 @@ arp_entry::MarkValid()
- 
- 		memcpy(buffer->destination, &hardware_address,
- 			hardware_address.sdl_len);
--		protocol->next->module->send_data(protocol->next, buffer);
-+		status_t status = protocol->next->module->send_data(protocol->next,
-+			buffer);
-+		if (status < B_OK)
-+			gBufferModule->free(buffer);
- 	}
- }
- 
-@@ -379,9 +369,8 @@ arp_update_entry(in_addr_t protocolAddress, sockaddr_dl *hardwareAddress,
- 	uint32 flags, arp_entry **_entry = NULL)
- {
- 	ASSERT_LOCKED_MUTEX(&sCacheLock);
--	TRACE(("%s(%s, %s, flags 0x%" B_PRIx32 ")\n", __FUNCTION__,
--		inet_to_string(protocolAddress), mac_to_string(LLADDR(hardwareAddress)),
--		flags));
-+	TRACE(("%s(" FMT_IPv4 ", " FMT_MAC ", flags 0x%" B_PRIx32 ")\n", __FUNCTION__,
-+		PRINTF_IPv4(ntohl(protocolAddress)), PRINTF_MAC(LLADDR(hardwareAddress)), flags));
- 
- 	arp_entry *entry = arp_entry::Lookup(protocolAddress);
- 	if (entry != NULL) {
-@@ -398,9 +387,8 @@ arp_update_entry(in_addr_t protocolAddress, sockaddr_dl *hardwareAddress,
- 			&& memcmp(LLADDR(&entry->hardware_address),
- 				LLADDR(hardwareAddress), ETHER_ADDRESS_LENGTH)) {
- 			uint8* data = LLADDR(hardwareAddress);
--			dprintf("ARP host %08x updated with different hardware address "
--				"%02x:%02x:%02x:%02x:%02x:%02x.\n", protocolAddress,
--				data[0], data[1], data[2], data[3], data[4], data[5]);
-+			dprintf("ARP host " FMT_IPv4 " updated with different hardware address " FMT_MAC ".\n",
-+				PRINTF_IPv4(ntohl(protocolAddress)), PRINTF_MAC(data));
- 			return B_ERROR;
- 		}
- 
-@@ -409,6 +397,25 @@ arp_update_entry(in_addr_t protocolAddress, sockaddr_dl *hardwareAddress,
- 			sStackModule->cancel_timer(&entry->timer);
- 			entry->timer_state = ARP_NO_STATE;
- 			entry->flags = (entry->flags & ~ARP_FLAG_REJECT) | flags;
-+		} else {
-+			// A mapping for the address lifts a reject that was not set
-+			// permanently, be it learned from a packet (flags == 0) or set
-+			// by the user without ARP_FLAG_REJECT (#18816).
-+			if ((entry->flags & ARP_FLAG_PERMANENT) == 0
-+				&& (flags & ARP_FLAG_REJECT) == 0) {
-+				entry->flags &= ~ARP_FLAG_REJECT;
-+			}
-+
-+			if ((flags & ARP_FLAG_PERMANENT) != 0
-+				&& (entry->flags & ARP_FLAG_PERMANENT) == 0) {
-+				// Like a local entry, a permanent one must not be removed
-+				// by a pending reject or stale timer.
-+				sStackModule->cancel_timer(&entry->timer);
-+				entry->timer_state = ARP_NO_STATE;
-+			}
-+
-+			entry->flags |= flags & (ARP_FLAG_PUBLISH | ARP_FLAG_PERMANENT
-+				| ARP_FLAG_REJECT);
- 		}
- 
- 		entry->hardware_address = *hardwareAddress;
-@@ -439,6 +446,58 @@ arp_update_entry(in_addr_t protocolAddress, sockaddr_dl *hardwareAddress,
- }
- 
- 
-+static net_buffer*
-+arp_prepare_request(net_device* device, in_addr_t protocolSender, in_addr_t protocolTarget)
-+{
-+	TRACE(("%s(): sender " FMT_IPv4 " == " FMT_MAC "\n", __FUNCTION__,
-+		PRINTF_IPv4(ntohl(protocolSender)), PRINTF_MAC(device->address.data)));
-+
-+	// prepare ARP request
-+
-+	net_buffer* buffer = gBufferModule->create(256);
-+	if (buffer == NULL)
-+		return NULL;
-+
-+	NetBufferPrepend<arp_header> bufferHeader(buffer);
-+	if (bufferHeader.Status() != B_OK) {
-+		gBufferModule->free(buffer);
-+		return NULL;
-+	}
-+
-+	// prepare ARP header
-+
-+	arp_header& header = bufferHeader.Data();
-+
-+	header.hardware_type = htons(ARP_HARDWARE_TYPE_ETHER);
-+	header.protocol_type = htons(ETHER_TYPE_IP);
-+	header.hardware_length = ETHER_ADDRESS_LENGTH;
-+	header.protocol_length = sizeof(in_addr_t);
-+	header.opcode = htons(ARP_OPCODE_REQUEST);
-+
-+	memcpy(header.hardware_sender, device->address.data, ETHER_ADDRESS_LENGTH);
-+	memset(header.hardware_target, 0, ETHER_ADDRESS_LENGTH);
-+	header.protocol_sender = protocolSender;
-+	header.protocol_target = protocolTarget;
-+
-+	// prepare source and target addresses
-+
-+	struct sockaddr_dl& source = *(struct sockaddr_dl*)buffer->source;
-+	source.sdl_len = sizeof(sockaddr_dl);
-+	source.sdl_family = AF_LINK;
-+	source.sdl_index = device->index;
-+	source.sdl_type = IFT_ETHER;
-+	source.sdl_e_type = htons(ETHER_TYPE_ARP);
-+	source.sdl_nlen = source.sdl_slen = 0;
-+	source.sdl_alen = ETHER_ADDRESS_LENGTH;
-+	memcpy(source.sdl_data, device->address.data, ETHER_ADDRESS_LENGTH);
-+
-+	buffer->msg_flags = MSG_BCAST;
-+		// this is a broadcast packet, we don't need to fill in the destination
-+
-+	return buffer;
-+}
-+
-+
- static status_t
- arp_set_local_entry(arp_protocol* protocol, const sockaddr* local)
- {
-@@ -453,7 +512,7 @@ arp_set_local_entry(arp_protocol* protocol, const sockaddr* local)
- 	} else
- 		inetAddress = ((sockaddr_in*)local)->sin_addr.s_addr;
- 
--	TRACE(("%s(): address %s\n", __FUNCTION__, inet_to_string(inetAddress)));
-+	TRACE(("%s(): address " FMT_IPv4 "\n", __FUNCTION__, PRINTF_IPv4(ntohl(inetAddress))));
- 
- 	if (protocol->local_address == 0)
- 		protocol->local_address = inetAddress;
-@@ -471,6 +530,18 @@ arp_set_local_entry(arp_protocol* protocol, const sockaddr* local)
- 	memcpy(&protocol->hardware_address, &address, sizeof(sockaddr_dl));
- 		// cache the address in our protocol
- 
-+	if (inetAddress != INADDR_ANY) {
-+		// Gratuitous ARP Announcement
-+		net_buffer* buffer = arp_prepare_request(protocol->interface->device,
-+			inetAddress, inetAddress);
-+		if (buffer != NULL) {
-+			status_t status = protocol->next->module->send_data(protocol->next,
-+				buffer);
-+			if (status < B_OK)
-+				gBufferModule->free(buffer);
-+		}
-+	}
-+
- 	arp_entry* entry;
- 	status_t status = arp_update_entry(inetAddress, &address,
- 		ARP_FLAG_LOCAL | ARP_FLAG_PERMANENT, &entry);
-@@ -493,7 +564,7 @@ arp_remove_local_entry(arp_protocol* protocol, const sockaddr* local,
- 	} else
- 		inetAddress = ((sockaddr_in*)local)->sin_addr.s_addr;
- 
--	TRACE(("%s(): address %s\n", __FUNCTION__, inet_to_string(inetAddress)));
-+	TRACE(("%s(): address " FMT_IPv4 "\n", __FUNCTION__, PRINTF_IPv4(ntohl(inetAddress))));
- 
- 	MutexLocker locker(sCacheLock);
- 
-@@ -546,6 +617,30 @@ arp_remove_local(arp_protocol* protocol)
- }
- 
- 
-+static void
-+arp_remove_protocol_entries(arp_protocol* protocol)
-+{
-+	MutexLocker locker(sCacheLock);
-+
-+	AddressCache::Iterator iterator(sCache);
-+	while (iterator.HasNext()) {
-+		arp_entry* entry = iterator.Next();
-+		if (entry->protocol != protocol)
-+			continue;
-+
-+		sCache->Remove(entry);
-+		entry->flags |= ARP_FLAG_REMOVED;
-+		entry->protocol = NULL;
-+
-+		locker.Unlock();
-+		delete entry;
-+		locker.Lock();
-+
-+		iterator.Rewind();
-+	}
-+}
-+
-+
- /*!	Creates permanent local entries for all addresses of the interface belonging
- 	to this protocol.
- 	Returns an error if no entry could be added.
-@@ -578,21 +673,30 @@ arp_update_local(arp_protocol* protocol)
- 
- 
- static status_t
--handle_arp_request(net_buffer *buffer, arp_header &header)
-+handle_arp_request(net_buffer *buffer,
-+	NetBufferHeaderReader<arp_header> &bufferHeader)
- {
-+	arp_header &header = bufferHeader.Data();
-+
- 	MutexLocker locker(sCacheLock);
- 
--	if (!sIgnoreReplies) {
-+	// check if this request is for us
-+
-+	arp_entry *entry = arp_entry::Lookup(header.protocol_target);
-+	bool forUs = entry != NULL && entry->protocol != NULL
-+		&& (entry->flags & (ARP_FLAG_LOCAL | ARP_FLAG_PUBLISH)) != 0;
-+
-+	// Remember the address of the sender as we might need it later. Only
-+	// requests for us may create a new entry; others just refresh an
-+	// existing one, so that requests between other hosts cannot fill
-+	// the cache.
-+	if (!sIgnoreReplies && (forUs
-+			|| arp_entry::Lookup(header.protocol_sender) != NULL)) {
- 		arp_update_entry(header.protocol_sender,
- 			(sockaddr_dl *)buffer->source, 0);
--			// remember the address of the sender as we might need it later
- 	}
- 
--	// check if this request is for us
--
--	arp_entry *entry = arp_entry::Lookup(header.protocol_target);
--	if (entry == NULL || entry->protocol == NULL
--		|| (entry->flags & (ARP_FLAG_LOCAL | ARP_FLAG_PUBLISH)) == 0) {
-+	if (!forUs) {
- 		// We're not the one to answer this request
- 		// TODO: instead of letting the other's request time-out, can we reply
- 		//	failure somehow?
-@@ -620,6 +724,9 @@ handle_arp_request(net_buffer *buffer, arp_header &header)
- 	buffer->msg_flags = 0;
- 		// make sure this won't be a broadcast message
- 
-+	// The header may be a copy if it was not contiguous in the buffer.
-+	bufferHeader.Sync();
-+
- 	gBufferModule->trim(buffer, sizeof(arp_header));
- 	return entry->protocol->next->module->send_data(entry->protocol->next,
- 		buffer);
-@@ -633,6 +740,12 @@ handle_arp_reply(net_buffer *buffer, arp_header &header)
- 		return;
- 
- 	MutexLocker locker(sCacheLock);
-+
-+	// Only accept replies for addresses we know about (usually because we
-+	// asked for them); unsolicited replies must not fill the cache.
-+	if (arp_entry::Lookup(header.protocol_sender) == NULL)
-+		return;
-+
- 	arp_update_entry(header.protocol_sender, (sockaddr_dl *)buffer->source, 0);
- }
- 
-@@ -650,10 +763,10 @@ arp_receive(void *cookie, net_device *device, net_buffer *buffer)
- 	uint16 opcode = ntohs(header.opcode);
- 
- #ifdef TRACE_ARP
--	dprintf("  hw sender: %s\n", mac_to_string(header.hardware_sender));
--	dprintf("  proto sender: %s\n", inet_to_string(header.protocol_sender));
--	dprintf("  hw target: %s\n", mac_to_string(header.hardware_target));;
--	dprintf("  proto target: %s\n", inet_to_string(header.protocol_target));
-+	dprintf("  hw sender:    " FMT_MAC "\n", PRINTF_MAC(header.hardware_sender));
-+	dprintf("  proto sender: " FMT_IPv4 "\n", PRINTF_IPv4(ntohl(header.protocol_sender)));
-+	dprintf("  hw target:    " FMT_MAC "\n", PRINTF_MAC(header.hardware_target));
-+	dprintf("  proto target: " FMT_IPv4 "\n", PRINTF_IPv4(ntohl(header.protocol_target)));
- #endif	// TRACE_ARP
- 
- 	if (ntohs(header.protocol_type) != ETHER_TYPE_IP
-@@ -671,7 +784,7 @@ arp_receive(void *cookie, net_device *device, net_buffer *buffer)
- 	switch (opcode) {
- 		case ARP_OPCODE_REQUEST:
- 			TRACE(("  got ARP request\n"));
--			if (handle_arp_request(buffer, header) == B_OK) {
-+			if (handle_arp_request(buffer, bufferHeader) == B_OK) {
- 				// the function will take care of the buffer if everything
- 				// went well
- 				return B_OK;
-@@ -696,7 +809,7 @@ static void
- arp_timer(struct net_timer *timer, void *data)
- {
- 	arp_entry *entry = (arp_entry *)data;
--	TRACE(("ARP timer %ld, entry %p!\n", entry->timer_state, entry));
-+	TRACE(("ARP timer %u, entry %p!\n", entry->timer_state, entry));
- 
- 	switch (entry->timer_state) {
- 		case ARP_NO_STATE:
-@@ -726,6 +839,18 @@ arp_timer(struct net_timer *timer, void *data)
- 				break;
- 			}
- 
-+			// The state was read before the lock was taken. If the entry was
-+			// updated in the meantime it is no longer due for removal: making
-+			// it permanent or local resets the state, and restarting its timer
-+			// schedules it again (the timer thread sets due to -1 before it
-+			// calls us). cancel_timer() does not stop a timer that is already
-+			// running, so this is the only place to notice.
-+			if ((entry->timer_state != ARP_STATE_REMOVE_FAILED
-+					&& entry->timer_state != ARP_STATE_STALE)
-+				|| entry->timer.due > 0) {
-+				break;
-+			}
-+
- 			sCache->Remove(entry);
- 			locker.Unlock();
- 
-@@ -735,8 +860,13 @@ arp_timer(struct net_timer *timer, void *data)
- 
- 		default:
- 		{
--			if (entry->timer_state > ARP_STATE_LAST_REQUEST
--				|| entry->protocol == NULL)
-+			// arp_remove_protocol_entries() can clear entry->protocol while
-+			// this runs without sCacheLock, so read it only once. ~arp_entry()
-+			// waits for this timer before the protocol is deleted, which keeps
-+			// the local valid.
-+			net_datalink_protocol* protocol
-+				= atomic_pointer_get(&entry->protocol);
-+			if (entry->timer_state > ARP_STATE_LAST_REQUEST || protocol == NULL)
- 				break;
- 
- 			TRACE(("  send request for ARP entry %p!\n", entry));
-@@ -760,8 +890,8 @@ arp_timer(struct net_timer *timer, void *data)
- 			}
- 
- 			// we're trying to resolve the address, so keep sending requests
--			status_t status = entry->protocol->next->module->send_data(
--				entry->protocol->next, request);
-+			status_t status = protocol->next->module->send_data(
-+				protocol->next, request);
- 			if (status < B_OK)
- 				gBufferModule->free(request);
- 
-@@ -789,52 +919,13 @@ arp_start_resolve(arp_protocol* protocol, in_addr_t address, arp_entry** _entry)
- 		return B_NO_MEMORY;
- 
- 	// prepare ARP request
--
--	entry->request_buffer = gBufferModule->create(256);
-+	entry->request_buffer = arp_prepare_request(protocol->interface->device,
-+		protocol->local_address, address);
- 	if (entry->request_buffer == NULL) {
- 		entry->ScheduleRemoval();
- 		return B_NO_MEMORY;
- 	}
- 
--	NetBufferPrepend<arp_header> bufferHeader(entry->request_buffer);
--	status_t status = bufferHeader.Status();
--	if (status < B_OK) {
--		entry->ScheduleRemoval();
--		return status;
--	}
--
--	// prepare ARP header
--
--	net_device *device = protocol->interface->device;
--	arp_header &header = bufferHeader.Data();
--
--	header.hardware_type = htons(ARP_HARDWARE_TYPE_ETHER);
--	header.protocol_type = htons(ETHER_TYPE_IP);
--	header.hardware_length = ETHER_ADDRESS_LENGTH;
--	header.protocol_length = sizeof(in_addr_t);
--	header.opcode = htons(ARP_OPCODE_REQUEST);
--
--	memcpy(header.hardware_sender, device->address.data, ETHER_ADDRESS_LENGTH);
--	memset(header.hardware_target, 0, ETHER_ADDRESS_LENGTH);
--	header.protocol_sender = protocol->local_address;
--	header.protocol_target = address;
--
--	// prepare source and target addresses
--
--	struct sockaddr_dl &source = *(struct sockaddr_dl *)
--		entry->request_buffer->source;
--	source.sdl_len = sizeof(sockaddr_dl);
--	source.sdl_family = AF_LINK;
--	source.sdl_index = device->index;
--	source.sdl_type = IFT_ETHER;
--	source.sdl_e_type = htons(ETHER_TYPE_ARP);
--	source.sdl_nlen = source.sdl_slen = 0;
--	source.sdl_alen = ETHER_ADDRESS_LENGTH;
--	memcpy(source.sdl_data, device->address.data, ETHER_ADDRESS_LENGTH);
--
--	entry->request_buffer->msg_flags = MSG_BCAST;
--		// this is a broadcast packet, we don't need to fill in the destination
--
- 	entry->protocol = protocol;
- 	entry->timer_state = ARP_STATE_REQUEST;
- 	sStackModule->set_timer(&entry->timer, 0);
-@@ -1008,12 +1099,20 @@ arp_init_protocol(net_interface* interface, net_domain* domain,
- 
- 	status = sStackModule->register_domain_device_handler(
- 		interface->device, B_NET_FRAME_TYPE(IFT_ETHER, ETHER_TYPE_IP), domain);
--	if (status != B_OK)
-+	if (status != B_OK) {
-+		sStackModule->unregister_device_handler(interface->device,
-+			B_NET_FRAME_TYPE(IFT_ETHER, ETHER_TYPE_ARP));
- 		return status;
-+	}
- 
- 	arp_protocol* protocol = new(std::nothrow) arp_protocol;
--	if (protocol == NULL)
-+	if (protocol == NULL) {
-+		sStackModule->unregister_device_handler(interface->device,
-+			B_NET_FRAME_TYPE(IFT_ETHER, ETHER_TYPE_IP));
-+		sStackModule->unregister_device_handler(interface->device,
-+			B_NET_FRAME_TYPE(IFT_ETHER, ETHER_TYPE_ARP));
- 		return B_NO_MEMORY;
-+	}
- 
- 	memset(&protocol->hardware_address, 0, sizeof(sockaddr_dl));
- 	protocol->local_address = 0;
-@@ -1031,6 +1130,12 @@ arp_uninit_protocol(net_datalink_protocol *protocol)
- 	sStackModule->unregister_device_handler(protocol->interface->device,
- 		B_NET_FRAME_TYPE(IFT_ETHER, ETHER_TYPE_IP));
- 
-+	// Cache entries keep a pointer to the protocol; remove them before it
-+	// goes away. Entries created from replies never get a protocol pointer,
-+	// and senders, which create the resolving entries, are kept out by the
-+	// reference to the interface they hold.
-+	arp_remove_protocol_entries((arp_protocol*)protocol);
-+
- 	delete protocol;
- 	return B_OK;
- }
-@@ -1071,8 +1176,7 @@ arp_send_data(net_datalink_protocol *_protocol, net_buffer *buffer)
- 
- 			if ((entry->flags & ARP_FLAG_VALID) == 0) {
- 				// entry is still being resolved.
--				TRACE(("ARP Queuing packet %p, entry still being resolved.\n",
--					buffer));
-+				TRACE(("ARP Queuing packet %p, entry still being resolved.\n", buffer));
- 				entry->queue.Add(buffer);
- 				return B_OK;
- 			}
-@@ -1082,10 +1186,9 @@ arp_send_data(net_datalink_protocol *_protocol, net_buffer *buffer)
- 		}
- 		// the broadcast address is set in the ethernet frame module
- 	}
--	TRACE(("%s(%p): from %s\n", __FUNCTION__, buffer,
--		mac_to_string(LLADDR((sockaddr_dl*)buffer->source))));
--	TRACE(("  to %s\n",
--		mac_to_string(LLADDR((sockaddr_dl*)buffer->destination))));
-+	TRACE(("%s(%p): from " FMT_MAC "\n", __FUNCTION__, buffer,
-+		PRINTF_MAC(LLADDR((sockaddr_dl*)buffer->source))));
-+	TRACE(("  to " FMT_MAC "\n", PRINTF_MAC(LLADDR((sockaddr_dl*)buffer->destination))));
- 
- 	return protocol->next->module->send_data(protocol->next, buffer);
- }
 diff --git a/src/add-ons/kernel/power/cpufreq/Jamfile b/src/add-ons/kernel/power/cpufreq/Jamfile
 index 71d14e9319..6e61f4cfb6 100644
 --- a/src/add-ons/kernel/power/cpufreq/Jamfile
@@ -6997,1436 +6052,19 @@ index 23bc3703cf..f026e75b8c 100644
  	if (status == B_OK && processors != smp_get_num_cpus()) {
  		dprintf("can't use x86 ACPI idle: missing %" B_PRId32 " processor objects\n",
  			smp_get_num_cpus() - processors);
-diff --git a/src/add-ons/media/media-add-ons/usb_webcam/CamDevice.cpp b/src/add-ons/media/media-add-ons/usb_webcam/CamDevice.cpp
-index 0e067c49cd..5afe292084 100644
---- a/src/add-ons/media/media-add-ons/usb_webcam/CamDevice.cpp
-+++ b/src/add-ons/media/media-add-ons/usb_webcam/CamDevice.cpp
-@@ -12,6 +12,7 @@
- 
- #include <OS.h>
- #include <Autolock.h>
-+#include <new>
- 
- //#define DEBUG_WRITE_DUMP
- //#define DEBUG_DISCARD_DATA
-@@ -44,8 +45,17 @@ CamDevice::CamDevice(CamDeviceAddon &_addon, BUSBDevice* _device)
- 	  fSupportedDeviceIndex(-1),
- 	  fChipIsBigEndian(false),
- 	  fTransferEnabled(false),
--	  fLocker("WebcamDeviceLock")
--{
-+	  fLocker("WebcamDeviceLock"),
-+	  fIsoPipelineReady(false),
-+	  fIsoConsumerThread(-1),
-+	  fIsoNumPacketDescriptors(0),
-+	  fIsoMaxPacketSize(0)
-+{
-+	fIsoBufferReady[0] = fIsoBufferReady[1] = -1;
-+	fIsoBufferFree[0] = fIsoBufferFree[1] = -1;
-+	fIsoBuffer[0] = fIsoBuffer[1] = NULL;
-+	fIsoPacketDescriptors[0] = fIsoPacketDescriptors[1] = NULL;
-+	fIsoTransferLen[0] = fIsoTransferLen[1] = 0;
- 	// fill in the generic flavor
- 	_addon.WebCamAddOn()->FillDefaultFlavorInfo(&fFlavorInfo);
- 	// if we use id matching, cache the index to the list
-@@ -74,6 +84,18 @@ CamDevice::~CamDevice()
- {
- 	close(fDumpFD);
- 	free(fBuffer);
-+	free(fIsoBuffer[0]);
-+	free(fIsoBuffer[1]);
-+	delete[] fIsoPacketDescriptors[0];
-+	delete[] fIsoPacketDescriptors[1];
-+	if (fIsoBufferReady[0] >= 0)
-+		delete_sem(fIsoBufferReady[0]);
-+	if (fIsoBufferReady[1] >= 0)
-+		delete_sem(fIsoBufferReady[1]);
-+	if (fIsoBufferFree[0] >= 0)
-+		delete_sem(fIsoBufferFree[0]);
-+	if (fIsoBufferFree[1] >= 0)
-+		delete_sem(fIsoBufferFree[1]);
- 	if (fDeframer)
- 		delete fDeframer;
- }
-@@ -155,8 +177,20 @@ CamDevice::StartTransfer()
- 	PRINT((CH "()" CT));
- 	if (fTransferEnabled)
- 		return EALREADY;
--	fPumpThread = spawn_thread(_DataPumpThread, "USB Webcam Data Pump", 50,
--		this);
-+	// The isochronous pump loop is latency-sensitive: each
-+	// IsochronousTransfer() call is synchronous and only one is ever
-+	// outstanding, so the camera keeps transmitting into microframes
-+	// during the gap between one call returning and the next being
-+	// submitted, and whatever it sends in that gap is lost (visible as
-+	// the periodic green-line/noise artifacts during capture). At normal
-+	// priority, this thread can be held off the CPU by other work (e.g.
-+	// JPEG decode on the receiving end) for long enough to widen that
-+	// gap noticeably. B_REAL_TIME_DISPLAY_PRIORITY is what Haiku intends
-+	// for exactly this kind of continuous, time-sensitive capture/display
-+	// work, so the thread gets back onto the CPU and resubmits as soon as
-+	// each transfer completes instead of waiting its turn.
-+	fPumpThread = spawn_thread(_DataPumpThread, "USB Webcam Data Pump",
-+		B_REAL_TIME_DISPLAY_PRIORITY, this);
- 	if (fPumpThread < B_OK)
- 		return fPumpThread;
- 	if (fSensor)
-@@ -188,6 +222,22 @@ CamDevice::StopTransfer()
- 	wait_for_thread(fPumpThread, &err);
- 	fLocker.Lock();
- 
-+	if (fIsoPipelineReady) {
-+		// The producer (fPumpThread, just joined above) is done issuing
-+		// new isochronous requests, but IsoConsumerThread() may still be
-+		// blocked waiting on fIsoBufferReady[]. Deleting the semaphores
-+		// makes that acquire_sem() return an error instead of blocking
-+		// forever, so the consumer notices and exits.
-+		delete_sem(fIsoBufferReady[0]);
-+		delete_sem(fIsoBufferReady[1]);
-+		wait_for_thread(fIsoConsumerThread, &err);
-+		delete_sem(fIsoBufferFree[0]);
-+		delete_sem(fIsoBufferFree[1]);
-+		fIsoBufferReady[0] = fIsoBufferReady[1] = -1;
-+		fIsoBufferFree[0] = fIsoBufferFree[1] = -1;
-+		fIsoPipelineReady = false;
-+	}
-+
- 	return B_OK;
- }
- 
-@@ -564,13 +614,111 @@ CamDevice::DataPumpThread()
- 	}
- #ifdef SUPPORT_ISO
- 	else if (SupportsIsochronous()) {
--		int numPacketDescriptors = 16;
--		usb_iso_packet_descriptor packetDescriptors[numPacketDescriptors];
--		
--		// Initialize packetDescriptor request lengths
--		for (int i = 0; i<numPacketDescriptors; i++)
--			packetDescriptors[i].request_length = 256;	
-+		// 24 packets = 3 EHCI itds per isochronous submission (each itd
-+		// covers up to 8 microframe transactions -- see ehci.cpp's
-+		// SubmitIsochronous), cutting the number of round trips per video
-+		// frame roughly 3x versus one itd (8 packets) per call. This used
-+		// to crash the kernel: EHCI::FinishIsochronousTransfers froze all
-+		// of a multi-itd transfer's descriptors at once when the last one
-+		// was found, but only that last one had actually been unlinked
-+		// from its own per-frame chain (fItdEntries[]) -- the earlier
-+		// itds got freed while still linked into whichever other frame
-+		// slots they occupied, corrupting those chains and eventually
-+		// use-after-freeing when the finisher thread scanned one of them
-+		// again. Fixed at the root in ehci.cpp/ehci.h (isochronous_
-+		// transfer_data now tracks first_frame, so completion can unlink
-+		// every descriptor from its own slot before freeing it), so it's
-+		// safe to use more than one itd per submission again.
-+		int numPacketDescriptors = 24;
-+
-+		// Size each packet request -- and the buffers backing them -- to
-+		// the endpoint's actual max payload instead of a fixed 256 bytes.
-+		// BUSBEndpoint::MaxPacketSize() returns the raw wMaxPacketSize
-+		// descriptor field, which for high-bandwidth isochronous endpoints
-+		// packs an 11-bit base size (bits 0-10) and a transactions-per-
-+		// microframe multiplier minus one (bits 11-12) -- NOT a plain byte
-+		// count. Using the raw value directly (e.g. 5076 on this camera)
-+		// overflows the EHCI iTD's 12-bit per-transaction length field,
-+		// corrupting the descriptor's status bits before the transfer even
-+		// runs -- which is why isochronous transfers were completing with
-+		// 0 bytes every time. Decode it properly; the result (e.g. 980 * 3
-+		// = 2940 bytes) matches the endpoint's real negotiated payload
-+		// size and fits the length field.
-+		size_t maxPacketSize = 256;
-+		if (fIsoIn != NULL && fIsoIn->MaxPacketSize() > 0) {
-+			uint16 rawMaxPacketSize = fIsoIn->MaxPacketSize();
-+			size_t baseSize = rawMaxPacketSize & 0x7ff;
-+			size_t transactionsPerMicroframe = ((rawMaxPacketSize >> 11) & 0x3) + 1;
-+			maxPacketSize = baseSize * transactionsPerMicroframe;
-+		}
-+		size_t neededBufferLen = maxPacketSize * numPacketDescriptors;
-+
-+		// Pipeline the capture across two buffers/descriptor sets, handed
-+		// off to a second thread (IsoConsumerThread) that does the
-+		// memcpy- and deframer-logic work of splitting each completed
-+		// transfer's packets out to fDataInput. That used to happen right
-+		// here, in between one blocking IsochronousTransfer() call and
-+		// the next -- widening the gap during which the camera keeps
-+		// transmitting into microframes nothing is listening to. With two
-+		// buffers, this thread can resubmit into the *other* buffer
-+		// immediately once a transfer completes, instead of waiting on
-+		// that processing first.
-+		if (!fIsoPipelineReady || fIsoNumPacketDescriptors != numPacketDescriptors
-+				|| fIsoMaxPacketSize != maxPacketSize) {
-+			for (int b = 0; b < 2; b++) {
-+				uint8* newBuffer = (uint8*)realloc(fIsoBuffer[b], neededBufferLen);
-+				if (newBuffer != NULL)
-+					fIsoBuffer[b] = newBuffer;
-+
-+				usb_iso_packet_descriptor* newDescriptors
-+					= new(std::nothrow) usb_iso_packet_descriptor[numPacketDescriptors];
-+				delete[] fIsoPacketDescriptors[b];
-+				fIsoPacketDescriptors[b] = newDescriptors;
-+				for (int i = 0; i < numPacketDescriptors; i++)
-+					fIsoPacketDescriptors[b][i].request_length = (int16)maxPacketSize;
-+
-+				if (fIsoBufferFree[b] < 0) {
-+					// Starts at 0 (not free), not 1: both buffers are
-+					// used immediately by the priming QueueIsochronous()
-+					// calls below (unconditionally, without acquiring
-+					// this semaphore first), so by the time the main
-+					// loop's first requeue attempt checks whether it's
-+					// safe to overwrite a buffer, that permit must not
-+					// already be sitting there unearned -- it has to
-+					// come only from the consumer actually finishing
-+					// with that buffer's data.
-+					fIsoBufferFree[b] = create_sem(0, "iso buffer free");
-+				}
-+				if (fIsoBufferReady[b] < 0)
-+					fIsoBufferReady[b] = create_sem(0, "iso buffer ready");
-+			}
-+			fIsoNumPacketDescriptors = numPacketDescriptors;
-+			fIsoMaxPacketSize = maxPacketSize;
-+			fIsoPipelineReady = true;
-+
-+			fIsoConsumerThread = spawn_thread(_IsoConsumerThread,
-+				"USB Webcam Iso Consumer", B_REAL_TIME_DISPLAY_PRIORITY - 1,
-+				this);
-+			resume_thread(fIsoConsumerThread);
-+		}
- 
-+		// Prime the pipeline: get both buffers' transfers queued with the
-+		// host controller before waiting on either. Buffer 1's
-+		// QueueIsochronous() call below runs while buffer 0's transfer is
-+		// still outstanding, which is what lets the controller schedule
-+		// it immediately following buffer 0's range instead of leaving a
-+		// gap (see the class comment on fIsoPipelineReady).
-+		int32 requestId[2] = { -1, -1 };
-+		if (fIsoIn != NULL) {
-+			requestId[0] = fIsoIn->QueueIsochronous(fIsoBuffer[0],
-+				neededBufferLen, fIsoPacketDescriptors[0],
-+				numPacketDescriptors);
-+			requestId[1] = fIsoIn->QueueIsochronous(fIsoBuffer[1],
-+				neededBufferLen, fIsoPacketDescriptors[1],
-+				numPacketDescriptors);
-+		}
-+
-+		int cur = 0;
- 		while (fTransferEnabled) {
- 			ssize_t len = -1;
- 			BAutolock lock(fLocker);
-@@ -578,40 +726,62 @@ CamDevice::DataPumpThread()
- 				break;
- 			if (!fIsoIn)
- 				break;
-+			if (requestId[cur] < 0) {
-+				// Couldn't even get this buffer's transfer queued
-+				// (e.g. transient allocation failure) -- nothing to
-+				// wait for.
-+				PRINT((CH ": QueueIsochronous failed for buffer %d" CT, cur));
-+				break;
-+			}
- #ifndef DEBUG_DISCARD_INPUT
--			len = fIsoIn->IsochronousTransfer(fBuffer, fBufferLen, packetDescriptors,
--				numPacketDescriptors);
-+			len = fIsoIn->WaitIsochronous(requestId[cur]);
- #endif
-+			// Waited on and consumed -- not outstanding anymore until
-+			// (if) the requeue below succeeds. Tracking this precisely
-+			// is what lets the drain step after the loop know exactly
-+			// which of the two buffers (if any) still has a request the
-+			// kernel hasn't finished with yet, however this loop ends up
-+			// exiting.
-+			requestId[cur] = -1;
-+			fIsoTransferLen[cur] = len;
-+
-+			if (len <= 0)
-+				PRINT((CH ": IsoIn: %s" CT, strerror(len)));
- 
--			//PRINT((CH ": got %d bytes" CT, len));
--#ifdef DEBUG_WRITE_DUMP
--			write(fDumpFD, fBuffer, len);
--#endif
--#ifdef DEBUG_READ_DUMP
--			if ((len = read(fDumpFD, fBuffer, fBufferLen)) < fBufferLen)
--				lseek(fDumpFD, 0LL, SEEK_SET);
-+			// Hand this buffer's just-completed data to the consumer...
-+			release_sem(fIsoBufferReady[cur]);
-+
-+			// ...then, once the consumer is done with whatever was
-+			// previously in this buffer (from the last time it was used,
-+			// two cycles ago), requeue it. This happens while the
-+			// *other* buffer's transfer (queued last cycle, or in the
-+			// priming step above) is still outstanding -- the whole
-+			// point of interleaving queue/wait this way instead of
-+			// waiting for both before requeuing either.
-+			if (acquire_sem(fIsoBufferFree[cur]) != B_OK)
-+				break;
-+#ifndef DEBUG_DISCARD_INPUT
-+			requestId[cur] = fIsoIn->QueueIsochronous(fIsoBuffer[cur],
-+				neededBufferLen, fIsoPacketDescriptors[cur],
-+				numPacketDescriptors);
- #endif
- 
--			if (len <= 0) {
--				PRINT((CH ": IsoIn: %s" CT, strerror(len)));
--				continue;
--			}
-+			cur = 1 - cur;
-+			//snooze(2000);
-+		}
- 
--#ifndef DEBUG_DISCARD_DATA
--			if (fDataInput) {
--				int fBufferIndex = 0;
--				for (int i = 0; i < numPacketDescriptors; i++) {
--					int actual_length = ((usb_iso_packet_descriptor)
--						packetDescriptors[i]).actual_length;
--					if (actual_length > 0) {
--						fDataInput->Write(&fBuffer[fBufferIndex],
--							actual_length);
--					}
--					fBufferIndex += actual_length;
--				}				
-+		// However the loop above exited, up to one buffer's transfer can
-+		// legitimately still be outstanding with the kernel (that's the
-+		// nature of keeping 2 requests in flight at once) -- wait for it
-+		// before returning. Otherwise the kernel could still be DMA-ing
-+		// completion data into fIsoBuffer[]/fIsoPacketDescriptors[] after
-+		// this function returns, racing a StopTransfer()/StartTransfer()
-+		// cycle that reallocates or frees them.
-+		if (fIsoIn != NULL) {
-+			for (int i = 0; i < 2; i++) {
-+				if (requestId[i] >= 0)
-+					fIsoIn->WaitIsochronous(requestId[i]);
- 			}
--#endif
--			//snooze(2000);
- 		}
- 	}
- #endif
-@@ -631,6 +801,66 @@ CamDevice::_DataPumpThread(void *_this)
- }
- 
- 
-+int32
-+CamDevice::_IsoConsumerThread(void *_this)
-+{
-+	CamDevice *dev = (CamDevice *)_this;
-+	return dev->IsoConsumerThread();
-+}
-+
-+
-+int32
-+CamDevice::IsoConsumerThread()
-+{
-+	int cur = 0;
-+	while (true) {
-+		// Told to exit by CamDevice::StopTransfer() deleting the
-+		// semaphores out from under us once the producer/DataPumpThread
-+		// has stopped issuing new requests -- acquire_sem() on a deleted
-+		// semaphore returns an error instead of blocking forever.
-+		if (acquire_sem(fIsoBufferReady[cur]) != B_OK)
-+			break;
-+		if (!fTransferEnabled)
-+			break;
-+
-+		// Deliberately not taking fLocker here: fDataInput is set once,
-+		// before StartTransfer() is ever called (see UVCCamDevice's
-+		// constructor), and never reassigned while streaming, so it
-+		// needs no protection -- and the producer thread (DataPumpThread)
-+		// holds fLocker for the full duration of its blocking
-+		// IsochronousTransfer() call, so contending on the same lock here
-+		// would serialize this thread behind that call and defeat the
-+		// entire point of pipelining the two.
-+		ssize_t len = fIsoTransferLen[cur];
-+		if (len > 0 && fDataInput) {
-+			int bufferIndex = 0;
-+			for (int i = 0; i < fIsoNumPacketDescriptors; i++) {
-+				int actualLength
-+					= fIsoPacketDescriptors[cur][i].actual_length;
-+				if (actualLength > 0) {
-+					fDataInput->Write(&fIsoBuffer[cur][bufferIndex],
-+						actualLength);
-+				}
-+				// Each packet occupies a fixed fIsoMaxPacketSize-sized
-+				// slot in fIsoBuffer[cur] -- that's the stride the host
-+				// controller used when writing the DMA buffer (laid out
-+				// before actual per-packet lengths are known), not the
-+				// variable actualLength. Advancing by actualLength
-+				// instead drifts the read offset out of sync with the
-+				// real data as soon as any packet returns less than
-+				// requested (routine for isochronous transfers),
-+				// scrambling every packet after it.
-+				bufferIndex += fIsoMaxPacketSize;
-+			}
-+		}
-+
-+		release_sem(fIsoBufferFree[cur]);
-+		cur = 1 - cur;
-+	}
-+	return 0;
-+}
-+
-+
- void
- CamDevice::DumpRegs()
- {
-diff --git a/src/add-ons/media/media-add-ons/usb_webcam/CamDevice.h b/src/add-ons/media/media-add-ons/usb_webcam/CamDevice.h
-index f4847ef8ea..4e98227daa 100644
---- a/src/add-ons/media/media-add-ons/usb_webcam/CamDevice.h
-+++ b/src/add-ons/media/media-add-ons/usb_webcam/CamDevice.h
-@@ -152,6 +152,34 @@ class CamDevice {
- 		size_t			fBufferLen;
- 		BRect			fVideoFrame;
- 		int fDumpFD;
-+
-+		// Isochronous capture is double-buffered AND kept genuinely
-+		// pipelined at the USB scheduling level: DataPumpThread() uses
-+		// BUSBEndpoint::QueueIsochronous()/WaitIsochronous() (a non-
-+		// blocking submit + a separate blocking wait) to always have the
-+		// *other* buffer's transfer still queued with the host
-+		// controller while it waits for one buffer's transfer to
-+		// complete, and requeues that buffer again immediately -- so
-+		// there's never a moment with nothing queued, which is what lets
-+		// EHCI schedule each submission to start right where the
-+		// previous one's ends (see EHCI::SubmitIsochronous's
-+		// fNextStartingFrame chaining) instead of leaving a schedule gap
-+		// that costs real captured data on every single call. A separate
-+		// thread (IsoConsumerThread) does the memcpy-/deframer-logic work
-+		// of splitting each completed transfer's packets out to
-+		// fDataInput, so that work never delays the next submission
-+		// either.
-+		bool			fIsoPipelineReady;
-+		thread_id		fIsoConsumerThread;
-+		sem_id			fIsoBufferReady[2];
-+		sem_id			fIsoBufferFree[2];
-+		uint8			*fIsoBuffer[2];
-+		usb_iso_packet_descriptor *fIsoPacketDescriptors[2];
-+		int				fIsoNumPacketDescriptors;
-+		size_t			fIsoMaxPacketSize;
-+		ssize_t			fIsoTransferLen[2];
-+		int32			IsoConsumerThread();
-+		static int32	_IsoConsumerThread(void *_this);
- };
- 
- // the addon itself, that instanciate
-diff --git a/src/add-ons/media/media-add-ons/usb_webcam/Jamfile b/src/add-ons/media/media-add-ons/usb_webcam/Jamfile
-index 4be0934ed6..6cfc85bbf3 100644
---- a/src/add-ons/media/media-add-ons/usb_webcam/Jamfile
-+++ b/src/add-ons/media/media-add-ons/usb_webcam/Jamfile
-@@ -28,7 +28,7 @@ addonSources =
- 	QuickCamDevice.cpp
- 	SonixCamDevice.cpp
- 	NW80xCamDevice.cpp
--#	UVCCamDevice.cpp UVCDeframer.cpp
-+	UVCCamDevice.cpp UVCDeframer.cpp
- ;
- 
- ## colorspace transforms sources
-diff --git a/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCCamDevice.cpp b/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCCamDevice.cpp
-index 2cdfa86e55..c3bd87bcb7 100644
---- a/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCCamDevice.cpp
-+++ b/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCCamDevice.cpp
-@@ -72,6 +72,7 @@ UVCCamDevice::UVCCamDevice(CamDeviceAddon& _addon, BUSBDevice* _device)
- 	fUncompressedFormatIndex(1),
- 	fUncompressedFrameIndex(1)
- {
-+	fIsYUY2 = false;
- 	fDeframer = new UVCDeframer(this);
- 	SetDataInput(fDeframer);
- 
-@@ -141,6 +142,7 @@ UVCCamDevice::UVCCamDevice(CamDeviceAddon& _addon, BUSBDevice* _device)
- 			}
- 		}
- 	}
-+
- }
- 
- 
-@@ -191,6 +193,8 @@ UVCCamDevice::_ParseVideoStreaming(const usbvc_class_descriptor* _descriptor,
- 			const usbvc_format_descriptor* descriptor
- 				= (const usbvc_format_descriptor*)_descriptor;
- 			fUncompressedFormatIndex = descriptor->formatIndex;
-+			fIsYUY2 = memcmp(descriptor->uncompressed.format, kYUY2Guid,
-+				sizeof(usbvc_guid)) == 0;
- 			printf("VS_FORMAT_UNCOMPRESSED:\tbFormatIdx=%d,#frmdesc=%d,guid=",
- 				descriptor->formatIndex, descriptor->numFrameDescriptors);
- 			print_guid(descriptor->uncompressed.format);
-@@ -558,8 +562,22 @@ UVCCamDevice::StartTransfer()
- status_t
- UVCCamDevice::StopTransfer()
- {
-+	// CamDevice::StopTransfer() must run FIRST: it's what stops
-+	// DataPumpThread and, in the isochronous case, blocks until every
-+	// in-flight IsochronousTransfer()/QueueIsochronous() request is fully
-+	// drained (see CamDevice.cpp -- with the pipeline keeping up to 2
-+	// requests genuinely outstanding at once, there's essentially always
-+	// one in flight while streaming). Calling _SelectIdleAlternate() --
-+	// which resets the interface and tears down/recreates the underlying
-+	// isochronous pipe -- before that drain has happened tears the pipe
-+	// out from under whatever request(s) are still outstanding against
-+	// it, which is exactly the scenario that produced a real "USB object
-+	// did not become idle!" panic in Pipe::~Pipe()'s WaitForIdle() during
-+	// testing: the pipe's reference count could never reach zero because
-+	// a transfer nobody was tracking anymore was still holding it.
-+	status_t status = CamDevice::StopTransfer();
- 	_SelectIdleAlternate();
--	return CamDevice::StopTransfer();
-+	return status;
- }
- 
- 
-@@ -606,7 +624,26 @@ UVCCamDevice::AcceptVideoFrame(uint32& width, uint32& height)
- 		const usb_video_frame_descriptor* descriptor
- 			= (const usb_video_frame_descriptor*)fUncompressedFrames.ItemAt(i);
- 		if ((*descriptor).width == width && (*descriptor).height == height) {
--			fUncompressedFrameIndex = i;
-+			// Store the descriptor's own UVC bFrameIndex (what
-+			// _ProbeCommitFormat() sends to the camera in the probe/commit
-+			// request), NOT the BList position i. These are different
-+			// numbering schemes: list positions start at 0 in discovery
-+			// order, UVC frame indices start at 1 in descriptor order. On
-+			// this camera the list is [pos 0 = frame_index 1 (640x480),
-+			// pos 1 = frame_index 2 (320x240)], so storing the position
-+			// (1) for the 320x240 pick made the camera commit *its*
-+			// frame_index 1 -- 640x480 -- and honestly stream 614400-byte
-+			// frames (dwMaxVideoFrameSize in the commit response said
-+			// exactly that all along) while everything host-side decoded
-+			// 153600-byte 320x240 frames. Chopping a 640-wide stream into
-+			// 320-wide rows renders every real row as two half-rows
-+			// (the persistent "interlaced"/vertically-stretched look),
-+			// and cutting 614400-byte frames at 153600 makes the frame
-+			// phase advance by a quarter frame per displayed frame (the
-+			// persistent vertical scroll) -- both of which survived every
-+			// fix aimed at capture/deframing/display, because the bytes
-+			// themselves were never wrong, only this index.
-+			fUncompressedFrameIndex = descriptor->frame_index;
- 			SetVideoFrame(BRect(0, 0, width - 1, height - 1));
- 			return B_OK;
- 		}
-@@ -1245,13 +1282,29 @@ UVCCamDevice::_SetParameterValue(uint16 wValue, int8 setValue)
- status_t
- UVCCamDevice::FillFrameBuffer(BBuffer* buffer, bigtime_t* stamp)
- {
--	memset(buffer->Data(), 0, buffer->SizeAvailable());
-+	// Deliberately NOT clearing the buffer up front anymore: the buffers
-+	// rotate through a small group, so on any path that ends up not
-+	// decoding fresh pixels into this one (frame dropped by the
-+	// deframer, WaitFrame timeout, ...) the display now briefly repeats
-+	// slightly-older content instead of flashing a solid black frame,
-+	// which is what the old unconditional memset() produced.
- 	status_t err = fDeframer->WaitFrame(2000000);
- 	if (err < B_OK) {
- 		fprintf(stderr, "WaitFrame: %" B_PRIx32 "\n", err);
- 		return err;
- 	}
- 
-+	// Latency: the deframer queues completed frames (up to 50!) and
-+	// GetFrame() hands them out oldest-first, so whenever the camera
-+	// produces faster than the media pipeline consumes, a backlog builds
-+	// up and the on-screen image lags further and further behind
-+	// reality. Drain the queue down to the newest frame: for every
-+	// additional queued frame beyond the one whose semaphore count we
-+	// just consumed, drop the current oldest and consume its count too,
-+	// so the GetFrame() below always returns the most recent one.
-+	while (fDeframer->WaitFrame(0) == B_OK)
-+		fDeframer->DropFrame();
-+
- 	CamFrame* f;
- 	err = fDeframer->GetFrame(&f, stamp);
- 	if (err < B_OK) {
-@@ -1262,21 +1315,74 @@ UVCCamDevice::FillFrameBuffer(BBuffer* buffer, bigtime_t* stamp)
- 	long int w = (long)(VideoFrame().right - VideoFrame().left + 1);
- 	long int h = (long)(VideoFrame().bottom - VideoFrame().top + 1);
- 
--	if (buffer->SizeAvailable() >= (size_t)w * h * 4) {
-+	// _DecodeYUY2()/_DecodeColor() read a fixed w*h*2 / w*h bytes from the
-+	// captured frame; a frame the deframer hands back short would make
-+	// them read past the end of the frame's actual buffer (a real
-+	// segfault happened this way during bring-up). The deframer only
-+	// emits exact-size frames for uncompressed formats these days, but
-+	// keep the size gate anyway: skipping a frame (the buffer then
-+	// retains its previous contents) is far better than reading out of
-+	// bounds if a short one ever slips through again.
-+	size_t srcSize = f->BufferLength();
-+	size_t neededSize = fIsYUY2 ? (size_t)w * h * 2 : (size_t)w * h;
-+
-+	if (buffer->SizeAvailable() >= (size_t)w * h * 4 && srcSize >= neededSize) {
- 		// TODO: The Video Producer only outputs B_RGB32.  This is OK for most
- 		// applications.  This could be leveraged if applications can
- 		// consume B_YUV422.
--		_DecodeColor((unsigned char*)buffer->Data(),
--			(unsigned char*)f->Buffer(), w, h);
-+		//
-+		// dstLen/srcLen are also passed all the way into the decoders
-+		// themselves (not just checked here) as a hard backstop: this
-+		// check alone was not enough to prevent a real out-of-bounds
-+		// access inside _DecodeYUY2 (confirmed via a kernel panic --
-+		// VMCache::InsertPage -- reading or writing outside one of these
-+		// two buffers despite this check passing), so the decode loops
-+		// now clamp themselves to whatever actually fits rather than
-+		// trusting w*h to be consistent with the buffers' real sizes.
-+		if (fIsYUY2) {
-+			_DecodeYUY2((unsigned char*)buffer->Data(),
-+				(unsigned char*)f->Buffer(), w, h,
-+				buffer->SizeAvailable(), srcSize);
-+		} else {
-+			_DecodeColor((unsigned char*)buffer->Data(),
-+				(unsigned char*)f->Buffer(), w, h,
-+				buffer->SizeAvailable(), srcSize);
-+		}
- 	}
- 	delete f;
- 	return B_OK;
- }
- 
- 
-+size_t
-+UVCCamDevice::MaxRawFrameSize()
-+{
-+	// fMaxVideoFrameSize comes from the negotiated probe/commit response
-+	// (_ProbeCommitFormat()) and was meant to be exact for uncompressed
-+	// formats -- but diagnostic logging caught it stuck at 614400 (a
-+	// 640x480 frame) while VideoFrame() and the actual stream were at
-+	// 320x240 (real frame size 153600), a 4x mismatch. Whatever the exact
-+	// cause (some path where StartTransfer()/_ProbeCommitFormat() ran
-+	// against a different fUncompressedFrameIndex than the one
-+	// AcceptVideoFrame() later settled VideoFrame() on), trusting that
-+	// stale value made the deframer's frame-boundary backstop essentially
-+	// never fire at the right point -- frames came out anywhere from ~1
-+	// packet to ~3x the real expected size, never landing on it.
-+	// Computing directly from VideoFrame() instead -- the same source
-+	// FillFrameBuffer()/_DecodeYUY2() already use -- means the backstop
-+	// can never disagree with what decode itself expects, regardless of
-+	// what caused fMaxVideoFrameSize to drift.
-+	long int width = (long)(VideoFrame().right - VideoFrame().left + 1);
-+	long int height = (long)(VideoFrame().bottom - VideoFrame().top + 1);
-+	if (width <= 0 || height <= 0)
-+		return 0;
-+	return fIsYUY2 ? (size_t)width * height * 2 : (size_t)width * height;
-+}
-+
-+
- void
- UVCCamDevice::_DecodeColor(unsigned char* dst, unsigned char* src,
--	int32 width, int32 height)
-+	int32 width, int32 height, size_t dstLen, size_t srcLen)
- {
- 	long int i;
- 	unsigned char* rawpt, * scanpt;
-@@ -1286,6 +1392,17 @@ UVCCamDevice::_DecodeColor(unsigned char* dst, unsigned char* src,
- 	scanpt = dst;
- 	size = width*height;
- 
-+	// Clamp to whatever both buffers actually have room for: the caller's
-+	// w*h-based size check has been seen to pass while the real captured
-+	// (srcLen) or destination (dstLen) buffer was smaller than w*h implies
-+	// -- reading/writing past that crashed the kernel (VMCache::InsertPage)
-+	// rather than just corrupting this one frame's pixels. A short frame
-+	// this way, not a crash.
-+	if ((size_t)size > srcLen)
-+		size = (long int)srcLen;
-+	if ((size_t)size * 3 > dstLen)
-+		size = (long int)(dstLen / 3);
-+
- 	for ( i = 0; i < size; i++ ) {
- 	if ( (i/width) % 2 == 0 ) {
- 		if ( (i % 2) == 0 ) {
-@@ -1349,6 +1466,67 @@ UVCCamDevice::_DecodeColor(unsigned char* dst, unsigned char* src,
- }
- 
- 
-+static inline unsigned char
-+clamp_byte(int value)
-+{
-+	if (value < 0)
-+		return 0;
-+	if (value > 255)
-+		return 255;
-+	return (unsigned char)value;
-+}
-+
-+
-+void
-+UVCCamDevice::_DecodeYUY2(unsigned char* dst, unsigned char* src,
-+	int32 width, int32 height, size_t dstLen, size_t srcLen)
-+{
-+	// YUY2/YUYV packs 2 pixels into 4 bytes: Y0 U Y1 V (4:2:2 subsampling,
-+	// chroma shared between the pixel pair). B_RGB32 stores each pixel as
-+	// B, G, R, - in memory (little endian).
-+	int32 pixelPairs = (width * height) / 2;
-+
-+	// Clamp to whatever both buffers actually have room for (4 src bytes
-+	// and 8 dst bytes per pixel pair). The caller's w*h-based size check
-+	// has been seen to pass while the real captured (srcLen) or
-+	// destination (dstLen) buffer was smaller than w*h implies -- reading
-+	// or writing past that crashed the kernel (VMCache::InsertPage: an
-+	// out-of-bounds access here, confirmed via a real panic during
-+	// sustained capture) rather than just corrupting this one frame's
-+	// pixels. Decoding fewer pixel pairs leaves the rest of dst at
-+	// whatever FillFrameBuffer's memset(0) put there -- a partially
-+	// black frame, not a crash.
-+	int32 maxPairsBySrc = (int32)(srcLen / 4);
-+	int32 maxPairsByDst = (int32)(dstLen / 8);
-+	if (pixelPairs > maxPairsBySrc)
-+		pixelPairs = maxPairsBySrc;
-+	if (pixelPairs > maxPairsByDst)
-+		pixelPairs = maxPairsByDst;
-+
-+	for (int32 i = 0; i < pixelPairs; i++) {
-+		int y0 = src[0];
-+		int u = src[1] - 128;
-+		int y1 = src[2];
-+		int v = src[3] - 128;
-+		src += 4;
-+
-+		int r = (359 * v) >> 8;
-+		int g = (88 * u + 183 * v) >> 8;
-+		int b = (454 * u) >> 8;
-+
-+		dst[0] = clamp_byte(y0 + b);
-+		dst[1] = clamp_byte(y0 - g);
-+		dst[2] = clamp_byte(y0 + r);
-+		dst[3] = 0xff;
-+		dst[4] = clamp_byte(y1 + b);
-+		dst[5] = clamp_byte(y1 - g);
-+		dst[6] = clamp_byte(y1 + r);
-+		dst[7] = 0xff;
-+		dst += 8;
-+	}
-+}
-+
-+
- 
- 
- UVCCamDeviceAddon::UVCCamDeviceAddon(WebCamMediaAddOn* webcam)
-diff --git a/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCCamDevice.h b/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCCamDevice.h
-index 9b60f38bfb..1113673319 100644
---- a/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCCamDevice.h
-+++ b/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCCamDevice.h
-@@ -35,6 +35,7 @@ public:
- 									const void *value, size_t size);
- 	virtual status_t			FillFrameBuffer(BBuffer *buffer,
- 									bigtime_t *stamp = NULL);
-+	virtual size_t				MaxRawFrameSize();
- 
- private:
- 			void				_ParseVideoControl(
-@@ -48,7 +49,12 @@ private:
- 			status_t			_SelectIdleAlternate();
- 			void 				_DecodeColor(unsigned char *dst,
- 									unsigned char *src, int32 width,
--									int32 height);
-+									int32 height, size_t dstLen,
-+									size_t srcLen);
-+			void				_DecodeYUY2(unsigned char *dst,
-+									unsigned char *src, int32 width,
-+									int32 height, size_t dstLen,
-+									size_t srcLen);
- 
- 			void				_AddProcessingParameter(BParameterGroup* group,
- 									int32 index,
-@@ -93,6 +99,7 @@ private:
- 			float				fGain;
- 
- 			bool				fBinaryBacklightCompensation;
-+			bool				fIsYUY2;
- 
- 			int					fWBTempAuto;
- 			int					fWBCompAuto;
-diff --git a/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCDeframer.cpp b/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCDeframer.cpp
-index 49a6651296..2ce4dd7b43 100644
---- a/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCDeframer.cpp
-+++ b/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCDeframer.cpp
-@@ -14,15 +14,14 @@
- 
- 
- #define MAX_TAG_LEN CAMDEFRAMER_MAX_TAG_LEN
--static const int32 kMaxQueuedFrames = 2;
- 
- 
- UVCDeframer::UVCDeframer(CamDevice* device)
- 	: CamDeframer(device),
- 	fFrameCount(0),
- 	fID(0),
--	fSynced(false),
--	fFrameBroken(false)
-+	fLastPacketFID(-1),
-+	fResyncCount(0)
- {
- 	uvc_sof_order_reset(&fSOFOrder);
- }
-@@ -33,81 +32,175 @@ UVCDeframer::~UVCDeframer()
- }
- 
- 
--ssize_t
--UVCDeframer::Write(const void* buffer, size_t size)
-+void
-+UVCDeframer::_EmitCurrentFrame()
- {
--	const uint8* buf = (const uint8*)buffer;
--
--	uvc_payload_header header;
--	if (!uvc_parse_payload_header(buf, size, &header))
--		return size;
--
--	// A changed frame ID means that the previous frame is complete.
--	if (header.frameID != fID) {
--		_FinishFrame();
--		fID = header.frameID;
--	}
--
--	// Swapped transfers show as a step back of the camera's SOF counter.
--	if (header.error
--		|| (header.hasSOF && !uvc_sof_in_order(&fSOFOrder, header.sof)))
--		fFrameBroken = true;
--
--	size_t payloadSize = size - header.length;
--	if (payloadSize > 0 && !fFrameBroken) {
--		fInputBuffer.WriteAt(fInputBuffer.BufferLength(), &buf[header.length],
--			payloadSize);
-+	fFrameCount++;
-+	const uint8* buf = (uint8*)fInputBuffer.Buffer();
-+	fCurrentFrame->Write(buf, fInputBuffer.BufferLength());
-+
-+	{
-+		// The frame list is read and emptied by the media thread under this
-+		// same lock (CamDeframer::GetFrame/DropFrame/CountFrames), but this
-+		// side -- the USB transfer thread -- was adding to it unlocked. Two
-+		// threads mutating a BList at once corrupts its internal array, and
-+		// the failure surfaces much later as a "double free" when a stale
-+		// pointer is handed to delete. Seen for real once a consumer started
-+		// draining stale frames in a tight loop, which turned a rare race
-+		// into a frequent one.
-+		BAutolock l(fLocker);
-+		fFrames.AddItem(fCurrentFrame);
- 	}
- 
--	if (header.endOfFrame)
--		_FinishFrame();
--
--	return size;
-+	release_sem(fFrameSem);
-+	fCurrentFrame = NULL;
-+
-+	// BMallocIO::SetSize(0) frees the backing buffer but does NOT reset
-+	// the write position, so without also seeking back to 0 here, every
-+	// subsequent frame's payload would keep appending after all prior
-+	// frames' data instead of starting fresh -- meaning FillFrameBuffer()
-+	// would always end up decoding the very first frame ever captured
-+	// (often a dark/black frame from the sensor's power-up/auto-exposure
-+	// ramp-up) and never anything newer.
-+	fInputBuffer.SetSize(0);
-+	fInputBuffer.Seek(0, SEEK_SET);
- }
- 
- 
--/*!	Hands the collected payloads over as one frame and starts a new one.
--	The first frame after the start is dropped, it usually begins in the middle,
--	and so is a frame the camera marked as broken.
--*/
--void
--UVCDeframer::_FinishFrame()
-+ssize_t
-+UVCDeframer::Write(const void* buffer, size_t size)
- {
--	size_t length = fInputBuffer.BufferLength();
--	const void* data = fInputBuffer.Buffer();
--
--	bool usable = uvc_frame_usable(length, fFrameBroken);
--	fFrameBroken = false;
--	if (!usable) {
--		fInputBuffer.SetSize(0);
--		return;
--	}
-+	const uint8* buf = (const uint8*)buffer;
- 
--	if (!fSynced) {
--		fSynced = true;
--		fInputBuffer.SetSize(0);
--		return;
-+	if (size < 2 || size < (size_t)buf[0]) {
-+		// Malformed packet (shorter than its own declared header length) --
-+		// nothing usable in it, and indexing buf[0]/buf[1] below would be
-+		// out of bounds.
-+		return size;
- 	}
- 
--	BAutolock l(fLocker);
-+	int payloadSize = size - buf[0]; // total length - header length
-+	const uint8* payload = &buf[buf[0]];
-+
-+	// For fixed-size (uncompressed) formats, frame the stream on the
-+	// payload header's FID bit, validated by the known exact frame size.
-+	//
-+	// History: FID was previously written off as unreliable and framing
-+	// was done purely by byte count -- but every observation backing
-+	// that verdict was made while the camera was accidentally committed
-+	// to 640x480 (a frame-index numbering bug in AcceptVideoFrame())
-+	// while the host assembled/decoded 320x240, so *everything* looked
-+	// broken. The raw header dumps from that period actually show FID
-+	// stable across 60+ consecutive packets -- i.e. behaving correctly
-+	// for the large real frames the camera was sending. With the commit
-+	// fixed, FID toggles at the camera's true frame boundaries, which is
-+	// exactly the anchor byte-count framing lacked: with pure byte
-+	// count, every byte the camera drops mid-frame (this camera flags
-+	// real data loss via the header ERR bit routinely) pulls the fixed
-+	// 153600-byte window into the next frame, showing up on screen as
-+	// vertical jumping/drift.
-+	//
-+	// So: accumulate payload until FID changes; at that boundary, emit
-+	// the frame ONLY if it's exactly the expected size, and silently
-+	// drop it otherwise (a dropped frame just leaves the previous one on
-+	// screen -- far better than displaying a vertically-shifted one).
-+	// If FID turns out broken after all (never toggling, or toggling so
-+	// often nothing ever gets emitted), permanently fall back to the
-+	// old pure byte-count framing rather than stalling the stream.
-+	size_t maxFrameSize = fDevice != NULL ? fDevice->MaxRawFrameSize() : 0;
-+
-+	if (maxFrameSize > 0) {
-+		int32 packetFID = buf[1] & 1;
-+		bool boundary = fLastPacketFID >= 0 && packetFID != fLastPacketFID;
-+		fLastPacketFID = packetFID;
-+
-+		// Hybrid framing: emit on exact byte count, realign on FID.
-+		//
-+		// In the steady state each frame's packets sum to exactly
-+		// maxFrameSize, the last one triggers the emit below, and the
-+		// accumulator is therefore always empty again by the time the
-+		// next frame's first packet arrives with its toggled FID -- so
-+		// leftover bytes at a FID boundary can mean only one thing: the
-+		// previous frame lost data mid-stream and is short. Its bytes
-+		// are unusable (wrong row phase); drop them so the new frame
-+		// starts aligned at the camera's true frame start.
-+		//
-+		// Framing by byte count (rather than emitting whatever
-+		// accumulated at the FID boundary) is what keeps this robust
-+		// against FID *itself* being unreliable: if a whole frame is
-+		// lost end-to-end, the FID sequence just doesn't visibly
-+		// toggle (0,1,[lost 0],1,... reads as 1->1) -- with byte-count
-+		// emission that's harmless, since the next frame still starts
-+		// aligned and simply fills/emits as usual. An earlier version
-+		// that trusted FID as the only frame terminator concluded from
-+		// exactly that situation that FID was broken and permanently
-+		// downgraded itself to unanchored byte framing -- which is why
-+		// the picture used to hold steady at first and then, after the
-+		// first fully-lost frame (~20s in), jump to a wrong vertical
-+		// offset for good.
-+		if (boundary && fInputBuffer.BufferLength() > 0) {
-+			size_t have = fInputBuffer.BufferLength();
-+			fResyncCount++;
-+			fInputBuffer.SetSize(0);
-+			fInputBuffer.Seek(0, SEEK_SET);
-+			if ((fResyncCount & 31) == 1) {
-+				debug_printf("usb_webcam deframer: dropped %" B_PRIuSIZE
-+					"-byte partial frame at FID boundary (drop #%" B_PRIu32
-+					", %" B_PRId32 " good frames so far)\n", have,
-+					fResyncCount, fFrameCount);
-+			}
-+		}
-+
-+		if (payloadSize > 0) {
-+			if (!fCurrentFrame) {
-+				BAutolock l(fLocker);
-+				if (fFrames.CountItems() < CAMDEFRAMER_MAX_QUEUED_FRAMES)
-+					fCurrentFrame = AllocFrame();
-+				else {
-+					printf("Dropped %ld bytes. Too many queued frames.)\n",
-+						size);
-+					return size;
-+				}
-+			}
-+			fInputBuffer.Write(payload, payloadSize);
-+
-+			if (fInputBuffer.BufferLength() == maxFrameSize) {
-+				_EmitCurrentFrame();
-+			} else if (fInputBuffer.BufferLength() > maxFrameSize) {
-+				// Only reachable when loss desynchronized us in a way
-+				// no FID boundary has caught yet; discard and let the
-+				// next boundary re-anchor.
-+				fResyncCount++;
-+				fInputBuffer.SetSize(0);
-+				fInputBuffer.Seek(0, SEEK_SET);
-+			}
-+		}
-+		return size;
-+	}
- 
--	// A video stream is only useful live: when the consumer is behind, the
--	// oldest frame goes, not the new one.
--	while (fFrames.CountItems() >= kMaxQueuedFrames) {
--		delete (CamFrame*)fFrames.RemoveItem((int32)0);
--		acquire_sem_etc(fFrameSem, 1, B_RELATIVE_TIMEOUT, 0);
-+	// Compressed/unknown-size path: FID/EOF is all there is to go on.
-+	// Per the UVC spec, a header-only (zero-payload) packet with the EOF
-+	// bit set is a valid way for a camera to terminate a frame -- so this
-+	// check must not be skipped just because payloadSize is 0.
-+	if (payloadSize > 0) {
-+		if (!fCurrentFrame) {
-+			BAutolock l(fLocker);
-+			if (fFrames.CountItems() < CAMDEFRAMER_MAX_QUEUED_FRAMES)
-+				fCurrentFrame = AllocFrame();
-+			else {
-+				printf("Dropped %ld bytes. Too many queued frames.)\n", size);
-+				return size;
-+			}
-+		}
-+		fInputBuffer.Write(payload, payloadSize);
- 	}
- 
--	CamFrame* frame = AllocFrame();
--	if (frame == NULL) {
--		fInputBuffer.SetSize(0);
--		return;
-+	if (fCurrentFrame != NULL && ((buf[1] & 2) || (buf[1] & 1) != fID)) {
-+		fID = buf[1] & 1;
-+		_EmitCurrentFrame();
- 	}
--	frame->Write(data, length);
--	fFrames.AddItem(frame);
--	fFrameCount++;
--	release_sem(fFrameSem);
--	fInputBuffer.SetSize(0);
-+
-+	return size;
- }
- 
- 
-diff --git a/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCDeframer.h b/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCDeframer.h
-index 377a9f9844..c482aec44d 100644
---- a/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCDeframer.h
-+++ b/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCDeframer.h
-@@ -22,7 +22,7 @@ public:
- 
- private:
- 	void						_PrintBuffer(const void* buffer, size_t size);
--	void						_FinishFrame();
-+	void						_EmitCurrentFrame();
- 
- 	int32						fFrameCount;
- 	int32						fID;
-@@ -30,6 +30,11 @@ private:
- 	bool						fFrameBroken;
- 	uvc_sof_order				fSOFOrder;
- 	BMallocIO					fInputBuffer;
-+
-+	// Frame-phase resynchronization state for fixed-size (uncompressed)
-+	// formats -- see Write() for the full story.
-+	int32						fLastPacketFID;
-+	uint32						fResyncCount;
- };
- 
- #endif /* _UVC_DEFRAMER_H */
-diff --git a/src/apps/codycam/CodyCam.cpp b/src/apps/codycam/CodyCam.cpp
-index 81dcc33adb..3898ee4720 100644
---- a/src/apps/codycam/CodyCam.cpp
-+++ b/src/apps/codycam/CodyCam.cpp
-@@ -12,6 +12,7 @@
- #include <unistd.h>
- 
- #include <Alert.h>
-+#include <Autolock.h>
- #include <Button.h>
- #include <Catalog.h>
- #include <FindDirectory.h>
-@@ -84,7 +85,10 @@ CodyCam::CodyCam()
- 	fVideoConsumer(NULL),
- 	fWindow(NULL),
- 	fPort(0),
--	fVideoControlWindow(NULL)
-+	fVideoControlWindow(NULL),
-+	fRequestedInput(-1),
-+	fSetUpStatus(B_NO_INIT),
-+	fConnected(false)
- {
- 	int32 index = 0;
- 	kCaptureRates[index++].name = B_TRANSLATE("Every 15 seconds");
-@@ -137,8 +141,8 @@ CodyCam::ReadyToRun()
- 		B_NOT_ZOOMABLE | B_NOT_V_RESIZABLE
- 		| B_AUTO_UPDATE_SIZE_LIMITS, &fPort);
- 
--	if (_SetUpNodes() != B_OK)
--		fWindow->ToggleMenuOnOff();
-+	fSetUpStatus = _SetUpNodes();
-+	((VideoWindow*)fWindow)->SetVideoMenuEnabled(fSetUpStatus == B_OK);
- 
- 	((VideoWindow*)fWindow)->ApplyControls();
- }
-@@ -202,6 +206,14 @@ CodyCam::MessageReceived(BMessage* message)
- 			fVideoControlWindow = NULL;
- 			break;
- 
-+		case msg_video_input:
-+		{
-+			int32 node;
-+			if (message->FindInt32("node", &node) == B_OK)
-+				_SelectVideoInput(node);
-+			break;
-+		}
-+
- 		default:
- 			BApplication::MessageReceived(message);
- 			break;
-@@ -214,6 +226,9 @@ CodyCam::_SetUpNodes()
- {
- 	status_t status = B_OK;
- 
-+	((VideoWindow*)fWindow)->ClearError();
-+	((VideoWindow*)fWindow)->SetCurrentVideoInput(-1);
-+
- 	/* find the media roster */
- 	fMediaRoster = BMediaRoster::Roster(&status);
- 	if (status != B_OK) {
-@@ -229,35 +244,53 @@ CodyCam::_SetUpNodes()
- 		return status;
- 	}
- 
--	/* find a video producer node */
--	INFO("CodyCam acquiring VideoInput node\n");
--	status = fMediaRoster->GetVideoInput(&fProducerNode);
-+	/* find a video producer node: the one chosen in the menu, else the
-+	   default video input */
-+	status = B_NAME_NOT_FOUND;
-+	if (fRequestedInput > 0) {
-+		INFO("CodyCam acquiring video input node %" B_PRId32 "\n",
-+			fRequestedInput);
-+		status = fMediaRoster->GetNodeFor(fRequestedInput, &fProducerNode);
-+		if (status != B_OK)
-+			fRequestedInput = -1;
-+	}
-+	if (status != B_OK) {
-+		INFO("CodyCam acquiring VideoInput node\n");
-+		status = fMediaRoster->GetVideoInput(&fProducerNode);
-+	}
- 	if (status != B_OK) {
-+		fProducerNode = media_node::null;
- 		BString text(B_TRANSLATE("Cannot find a video source.\n"
- 			"You need a webcam to use %appname%."));
- 		text.ReplaceFirst("%appname%", B_TRANSLATE_SYSTEM_NAME("CodyCam"));
- 		fWindow->ErrorAlert(text, status);
- 		return status;
- 	}
-+	((VideoWindow*)fWindow)->SetCurrentVideoInput(fProducerNode.node);
- 
--	/* create the video consumer node */
--	fVideoConsumer = new VideoConsumer("CodyCam",
--		((VideoWindow*)fWindow)->VideoView(),
--		((VideoWindow*)fWindow)->StatusLine(), NULL, 0);
-+	/* create the video consumer node, once: it stays when another video
-+	   input is chosen, as releasing it closes the window */
- 	if (fVideoConsumer == NULL) {
--		fWindow->ErrorAlert(B_TRANSLATE("Cannot create a video window"),
--			B_ERROR);
--		return B_ERROR;
--	}
-+		fVideoConsumer = new VideoConsumer("CodyCam",
-+			((VideoWindow*)fWindow)->VideoView(),
-+			((VideoWindow*)fWindow)->StatusLine(), NULL, 0);
-+		if (fVideoConsumer == NULL) {
-+			fWindow->ErrorAlert(B_TRANSLATE("Cannot create a video window"),
-+				B_ERROR);
-+			return B_ERROR;
-+		}
- 
--	/* register the node */
--	status = fMediaRoster->RegisterNode(fVideoConsumer);
--	if (status != B_OK) {
--		fWindow->ErrorAlert(B_TRANSLATE("Cannot register the video window"),
--			status);
--		return status;
-+		/* register the node */
-+		status = fMediaRoster->RegisterNode(fVideoConsumer);
-+		if (status != B_OK) {
-+			fWindow->ErrorAlert(
-+				B_TRANSLATE("Cannot register the video window"), status);
-+			// Not released: that would close the window.
-+			fVideoConsumer = NULL;
-+			return status;
-+		}
-+		fPort = fVideoConsumer->ControlPort();
- 	}
--	fPort = fVideoConsumer->ControlPort();
- 
- 	/* find free producer output */
- 	int32 cnt = 0;
-@@ -296,6 +329,7 @@ CodyCam::_SetUpNodes()
- 			"the video window"), status);
- 		return status;
- 	}
-+	fConnected = true;
- 
- 
- 	/* set time sources */
-@@ -388,22 +422,60 @@ CodyCam::_TearDownNodes()
- 		INFO("stopping nodes!\n");
- //		fMediaRoster->StopNode(fProducerNode, 0, true);
- 		fMediaRoster->StopNode(fVideoConsumer->Node(), 0, true);
-+	}
- 
--		/* disconnect */
--		fMediaRoster->Disconnect(fProducerOut.node.node, fProducerOut.source,
--			fConsumerIn.node.node, fConsumerIn.destination);
-+	_DisconnectProducer();
- 
--		if (fProducerNode != media_node::null) {
--			INFO("CodyCam releasing fProducerNode\n");
--			fMediaRoster->ReleaseNode(fProducerNode);
--			fProducerNode = media_node::null;
--		}
-+	if (fVideoConsumer) {
- 		fMediaRoster->ReleaseNode(fVideoConsumer->Node());
- 		fVideoConsumer = NULL;
- 	}
- }
- 
- 
-+/*!	Disconnects the video input from the video window and releases it. Also
-+	when setting up failed before or at connecting them.
-+*/
-+void
-+CodyCam::_DisconnectProducer()
-+{
-+	if (fMediaRoster == NULL)
-+		return;
-+
-+	if (fConnected) {
-+		fMediaRoster->Disconnect(fProducerOut.node.node, fProducerOut.source,
-+			fConsumerIn.node.node, fConsumerIn.destination);
-+		fConnected = false;
-+	}
-+
-+	if (fProducerNode != media_node::null) {
-+		INFO("CodyCam releasing fProducerNode\n");
-+		fMediaRoster->ReleaseNode(fProducerNode);
-+		fProducerNode = media_node::null;
-+	}
-+}
-+
-+
-+void
-+CodyCam::_SelectVideoInput(media_node_id node)
-+{
-+	if (node == fProducerNode.node && fSetUpStatus == B_OK)
-+		return;
-+
-+	// The settings window belongs to the node being left.
-+	if (fVideoControlWindow != NULL) {
-+		if (fVideoControlWindow->Lock())
-+			fVideoControlWindow->Quit();
-+		fVideoControlWindow = NULL;
-+	}
-+
-+	_DisconnectProducer();
-+	fRequestedInput = node;
-+	fSetUpStatus = _SetUpNodes();
-+	((VideoWindow*)fWindow)->SetVideoMenuEnabled(fSetUpStatus == B_OK);
-+}
-+
-+
- //	#pragma mark - Video Window Class
- 
- 
-@@ -459,6 +531,12 @@ VideoWindow::VideoWindow(const char* title, window_type type,
- 
- 	menuBar->AddItem(fMenu);
- 
-+	// Filled in when the menu bar is opened: cameras come and go.
-+	fVideoInputMenu = new BMenu(B_TRANSLATE("Video input"));
-+	fCurrentVideoInput = -1;
-+	_UpdateVideoInputMenu();
-+	menuBar->AddItem(fVideoInputMenu);
-+
- 	/* add some controls */
- 	_BuildCaptureControls();
- 
-@@ -775,14 +853,33 @@ VideoWindow::ErrorAlert(const char* message, status_t err)
- 	fErrorView->SetAlignment(B_ALIGN_CENTER);
- 	fErrorView->SetExplicitMinSize(BSize(VIDEO_SIZE_X, VIDEO_SIZE_Y));
- 	fErrorView->SetExplicitMaxSize(BSize(VIDEO_SIZE_X, VIDEO_SIZE_Y));
--	fErrorView->Show();
--	fVideoView->Hide();
-+	// Show() and Hide() nest: once each, however many errors.
-+	if (fErrorView->IsHidden(fErrorView))
-+		fErrorView->Show();
-+	if (!fVideoView->IsHidden(fVideoView))
-+		fVideoView->Hide();
- 	Unlock();
- 
- 	printf("%s\n%s [%" B_PRIx32 "]", message, strerror(err), err);
- }
- 
- 
-+/*!	Undoes ErrorAlert(), for a video input that works after one that did
-+	not.
-+*/
-+void
-+VideoWindow::ClearError()
-+{
-+	BAutolock locker(this);
-+
-+	fErrorView->SetText("");
-+	fErrorView->SetExplicitMinSize(BSize(B_SIZE_UNSET, B_SIZE_UNSET));
-+	fErrorView->SetExplicitMaxSize(BSize(B_SIZE_UNSET, B_SIZE_UNSET));
-+	if (fVideoView->IsHidden(fVideoView))
-+		fVideoView->Show();
-+}
-+
-+
- void
- VideoWindow::_SetUpSettings(const char* filename, const char* dirname)
- {
-@@ -864,16 +961,69 @@ VideoWindow::_QuitSettings()
- 
- 
- void
--VideoWindow::ToggleMenuOnOff()
-+VideoWindow::SetVideoMenuEnabled(bool enabled)
-+{
-+	BAutolock locker(this);
-+
-+	fMenu->FindItem(msg_video)->SetEnabled(enabled);
-+	fMenu->FindItem(msg_start)->SetEnabled(enabled);
-+	fMenu->FindItem(msg_stop)->SetEnabled(enabled);
-+}
-+
-+
-+void
-+VideoWindow::SetCurrentVideoInput(media_node_id node)
-+{
-+	BAutolock locker(this);
-+
-+	fCurrentVideoInput = node;
-+	_UpdateVideoInputMenu();
-+}
-+
-+
-+void
-+VideoWindow::MenusBeginning()
-+{
-+	_UpdateVideoInputMenu();
-+	BWindow::MenusBeginning();
-+}
-+
-+
-+/*!	Lists the live physical video producers -- the cameras the media add-ons
-+	have a node for -- with the one in use marked.
-+*/
-+void
-+VideoWindow::_UpdateVideoInputMenu()
- {
--	BMenuItem* item = fMenu->FindItem(msg_video);
--	item->SetEnabled(!item->IsEnabled());
-+	fVideoInputMenu->RemoveItems(0, fVideoInputMenu->CountItems(), true);
- 
--	item = fMenu->FindItem(msg_start);
--	item->SetEnabled(!item->IsEnabled());
-+	live_node_info nodes[32];
-+	int32 count = 32;
-+	media_format format;
-+	format.type = B_MEDIA_RAW_VIDEO;
-+
-+	// CurrentRoster(): the application creates the roster, and this runs
-+	// once before it does.
-+	BMediaRoster* roster = BMediaRoster::CurrentRoster();
-+	if (roster == NULL || roster->GetLiveNodes(nodes, &count, NULL, &format,
-+			NULL, B_BUFFER_PRODUCER | B_PHYSICAL_INPUT) != B_OK)
-+		count = 0;
-+
-+	for (int32 i = 0; i < count; i++) {
-+		BMessage* message = new BMessage(msg_video_input);
-+		message->AddInt32("node", nodes[i].node.node);
-+		BMenuItem* item = new BMenuItem(nodes[i].name, message);
-+		item->SetTarget(be_app);
-+		item->SetMarked(nodes[i].node.node == fCurrentVideoInput);
-+		fVideoInputMenu->AddItem(item);
-+	}
- 
--	item = fMenu->FindItem(msg_stop);
--	item->SetEnabled(!item->IsEnabled());
-+	if (count == 0) {
-+		BMenuItem* item = new BMenuItem(B_TRANSLATE("No video input found"),
-+			NULL);
-+		item->SetEnabled(false);
-+		fVideoInputMenu->AddItem(item);
-+	}
- }
- 
- 
-diff --git a/src/apps/codycam/CodyCam.h b/src/apps/codycam/CodyCam.h
-index 742d9d51ad..91e53e99f7 100644
---- a/src/apps/codycam/CodyCam.h
-+++ b/src/apps/codycam/CodyCam.h
-@@ -47,6 +47,7 @@ enum {
- 
- 	msg_setup		= 'setp',
- 	msg_video		= 'vdeo',
-+	msg_video_input	= 'vinp',
- 
- 	msg_control_win = 'ctlw'
- };
-@@ -104,6 +105,8 @@ public:
- private:
- 			status_t		_SetUpNodes();
- 			void			_TearDownNodes();
-+			void			_DisconnectProducer();
-+			void			_SelectVideoInput(media_node_id node);
- 
- 			BMediaRoster*	fMediaRoster;
- 			media_node		fTimeSourceNode;
-@@ -114,6 +117,9 @@ private:
- 			VideoWindow*	fWindow;
- 			port_id			fPort;
- 			ControlWindow*	fVideoControlWindow;
-+			media_node_id	fRequestedInput;
-+			status_t		fSetUpStatus;
-+			bool			fConnected;
- };
- 
- 
-@@ -126,17 +132,21 @@ public:
- 
- 	virtual	bool			QuitRequested();
- 	virtual	void			MessageReceived(BMessage* message);
-+	virtual	void			MenusBeginning();
- 
- 			void			ApplyControls();
- 
- 			BView*			VideoView();
- 			BStringView*	StatusLine();
--			void			ToggleMenuOnOff();
-+			void			SetVideoMenuEnabled(bool enabled);
-+			void			SetCurrentVideoInput(media_node_id node);
- 
- 			void			ErrorAlert(const char*, status_t);
-+			void			ClearError();
- 
- private:
- 			void			_BuildCaptureControls();
-+			void			_UpdateVideoInputMenu();
- 
- 			void			_SetUpSettings(const char* filename,
- 								const char* dirname);
-@@ -172,6 +182,8 @@ private:
- 			Settings*		fSettings;
- 
- 			BMenu* 			fMenu;
-+			BMenu*			fVideoInputMenu;
-+			media_node_id	fCurrentVideoInput;
- 
- 			StringValueSetting*		fServerSetting;
- 			StringValueSetting*		fLoginSetting;
 diff --git a/src/apps/codycam/VideoConsumer.cpp b/src/apps/codycam/VideoConsumer.cpp
-index 5c56f60d0b..2095d2330b 100644
+index d62ebd6846..8afccd9ab0 100644
 --- a/src/apps/codycam/VideoConsumer.cpp
 +++ b/src/apps/codycam/VideoConsumer.cpp
-@@ -63,6 +63,7 @@ VideoConsumer::VideoConsumer(const char* name, BView* view,
+@@ -80,6 +80,7 @@ VideoConsumer::VideoConsumer(const char* name, BView* view,
  	fMyLatency(20000),
  	fWindow(NULL),
  	fView(view),
 +	fNextOwnBitmapIndex(0),
  	fOurBuffers(false),
  	fBuffers(NULL),
- 	fTimeToFtp(false),
-@@ -570,9 +571,26 @@ VideoConsumer::HandleEvent(const media_timed_event* event, bigtime_t lateness,
+ 	fFtpBitmap(NULL),
+@@ -628,9 +629,26 @@ VideoConsumer::HandleEvent(const media_timed_event* event, bigtime_t lateness,
  						index++;
  
  				if (index == 3) {
@@ -8454,8 +6092,8 @@ index 5c56f60d0b..2095d2330b 100644
 +					fNextOwnBitmapIndex = (fNextOwnBitmapIndex + 1) % 3;
  				}
  
- 				if (fFtpComplete && fTimeToFtp) {
-@@ -611,7 +629,43 @@ VideoConsumer::HandleEvent(const media_timed_event* event, bigtime_t lateness,
+ 				// the web stream keeps no pictures
+@@ -700,7 +718,43 @@ VideoConsumer::HandleEvent(const media_timed_event* event, bigtime_t lateness,
  								*p = (*p >> 3) & 0x1f1f1f1f;
  						}
  
@@ -8501,10 +6139,10 @@ index 5c56f60d0b..2095d2330b 100644
  					}
  				}
 diff --git a/src/apps/codycam/VideoConsumer.h b/src/apps/codycam/VideoConsumer.h
-index 0416e1cd4e..67393b831d 100644
+index 85f179dfea..a8472b26ca 100644
 --- a/src/apps/codycam/VideoConsumer.h
 +++ b/src/apps/codycam/VideoConsumer.h
-@@ -137,6 +137,7 @@ private:
+@@ -152,6 +152,7 @@ private:
  			BWindow*			fWindow;
  			BView*				fView;
  			BBitmap*			fBitmap[3];
@@ -8660,20 +6298,20 @@ index 6156d5ece5..6aa280af88 100644
  
  			status_t			_PerformInstall(partition_id sourcePartitionID,
 diff --git a/src/bin/Jamfile b/src/bin/Jamfile
-index 5214328..453de83 100644
+index 2eafa74a24..9c636e3ffa 100644
 --- a/src/bin/Jamfile
 +++ b/src/bin/Jamfile
-@@ -47,6 +47,7 @@ StdBinCommands
+@@ -48,6 +48,7 @@ StdBinCommands
  	ps.c
  	release.c
  	renice.c
 +	renku_grow_boot.cpp
  	rescan.c
  	system_time.cpp
- 	unchop.c
+ 	systemsleep.cpp
 diff --git a/src/bin/renku_grow_boot.cpp b/src/bin/renku_grow_boot.cpp
 new file mode 100644
-index 0000000..65ca2b6
+index 0000000000..65ca2b6fd9
 --- /dev/null
 +++ b/src/bin/renku_grow_boot.cpp
 @@ -0,0 +1,520 @@
@@ -9197,113 +6835,6 @@ index 0000000..65ca2b6
 +	}
 +	return status;
 +}
-diff --git a/src/kits/app/Application.cpp b/src/kits/app/Application.cpp
-index 4812f6f474..3b25789bdc 100644
---- a/src/kits/app/Application.cpp
-+++ b/src/kits/app/Application.cpp
-@@ -434,7 +434,17 @@ BApplication::_InitData(const char* signature, bool initGUI, status_t* _error)
- 		// we are pre-registered => the app info has been filled in
- 		// Check whether we need to replace the looper port with a port
- 		// created by the roster.
--		if (appInfo.port >= 0 && appInfo.port != fMsgPort) {
-+		// The roster gives that port to the team it launched, and exec()
-+		// deletes a team's ports: an app started by a launcher script that
-+		// exec()s it would adopt a dead port and spin in task_looper() on
-+		// B_BAD_PORT_ID. Keep our own port then; the registrar takes
-+		// whatever port CompleteRegistration() reports.
-+		port_info portInfo;
-+		bool rosterPortGone = appInfo.port >= 0 && appInfo.port != fMsgPort
-+			&& (get_port_info(appInfo.port, &portInfo) != B_OK
-+				|| portInfo.team != team);
-+		if (appInfo.port >= 0 && appInfo.port != fMsgPort
-+			&& !rosterPortGone) {
- 			delete_port(fMsgPort);
- 			fMsgPort = appInfo.port;
- 		} else
-@@ -445,6 +455,17 @@ BApplication::_InitData(const char* signature, bool initGUI, status_t* _error)
- 		// complete the registration
- 		fInitError = BRoster::Private().CompleteRegistration(team, thread,
- 						appInfo.port);
-+		if (fInitError == B_OK && rosterPortGone) {
-+			// The launch messages the roster sent (B_ARGV_RECEIVED,
-+			// B_READY_TO_RUN) went down with its port; send them ourselves,
-+			// as an app that was not pre-registered does.
-+			if (__libc_argc > 1) {
-+				BMessage argvMessage(B_ARGV_RECEIVED);
-+				fill_argv_message(argvMessage);
-+				PostMessage(&argvMessage, this);
-+			}
-+			PostMessage(B_READY_TO_RUN, this);
-+		}
- 	} else if (fInitError == B_OK) {
- 		// not pre-registered -- try to register the application
- 		team_id otherTeam = -1;
-diff --git a/src/kits/device/USBEndpoint.cpp b/src/kits/device/USBEndpoint.cpp
-index e7707f8f5c..9c62b9c7a4 100644
---- a/src/kits/device/USBEndpoint.cpp
-+++ b/src/kits/device/USBEndpoint.cpp
-@@ -323,6 +323,61 @@ BUSBEndpoint::StopIsochronousStream() const
- }
- 
- 
-+int32
-+BUSBEndpoint::QueueIsochronous(void *data, size_t length,
-+	usb_iso_packet_descriptor *packetDescriptors, uint32 packetCount) const
-+{
-+	// Submits like IsochronousTransfer(), but returns immediately with a
-+	// request ID instead of blocking for completion -- pair with
-+	// WaitIsochronous() to actually retrieve the result later. Doing this
-+	// lets a caller have two isochronous transfers genuinely outstanding
-+	// with the host controller at once (queue both, then wait on each),
-+	// which matters specifically for isochronous IN: the schedule gap
-+	// between one blocking IsochronousTransfer() call and the next costs
-+	// real captured data on every single call (see
-+	// EHCI::SubmitIsochronous()'s fNextStartingFrame chaining, which only
-+	// kicks in when the next request is queued before the previous one
-+	// completes).
-+	if (length > 0 && data == NULL)
-+		return B_BAD_VALUE;
-+
-+	usb_raw_command command;
-+	command.isochronous.interface = fInterface->Index();
-+	command.isochronous.endpoint = fIndex;
-+	command.isochronous.data = data;
-+	command.isochronous.length = length;
-+	command.isochronous.packet_descriptors = packetDescriptors;
-+	command.isochronous.packet_count = packetCount;
-+	command.isochronous.request_id = -1;
-+
-+	if (ioctl(fRawFD, B_USB_RAW_COMMAND_QUEUE_ISOCHRONOUS, &command,
-+		sizeof(command)) || command.isochronous.status != B_USB_RAW_STATUS_SUCCESS)
-+		return B_ERROR;
-+
-+	return command.isochronous.request_id;
-+}
-+
-+
-+ssize_t
-+BUSBEndpoint::WaitIsochronous(int32 requestID) const
-+{
-+	// Blocks for the completion of a transfer previously started with
-+	// QueueIsochronous(), identified by the request ID it returned. The
-+	// packet descriptors passed to that QueueIsochronous() call are
-+	// updated in place with the results, exactly as IsochronousTransfer()
-+	// would have updated them.
-+	usb_raw_command command;
-+	memset(&command, 0, sizeof(command));
-+	command.isochronous.request_id = requestID;
-+
-+	if (ioctl(fRawFD, B_USB_RAW_COMMAND_WAIT_ISOCHRONOUS, &command,
-+		sizeof(command)) || command.isochronous.status != B_USB_RAW_STATUS_SUCCESS)
-+		return B_ERROR;
-+
-+	return command.isochronous.length;
-+}
-+
-+
- bool
- BUSBEndpoint::IsStalled() const
- {
 diff --git a/src/kits/locale/DateFormat.cpp b/src/kits/locale/DateFormat.cpp
 index eaca192bb3..d5f4815f37 100644
 --- a/src/kits/locale/DateFormat.cpp
@@ -9572,56 +7103,8 @@ index 55e1c885ec..9f2ae61986 100644
  }
  
  
-diff --git a/src/kits/network/libnetapi/NetworkDevice.cpp b/src/kits/network/libnetapi/NetworkDevice.cpp
-index b3beebdf04..0f8ac5d19f 100644
---- a/src/kits/network/libnetapi/NetworkDevice.cpp
-+++ b/src/kits/network/libnetapi/NetworkDevice.cpp
-@@ -823,8 +823,41 @@ BNetworkDevice::Scan(bool wait, bool forceRescan)
- 		return status;
- 	}
- 
--	while (wait_for_thread(listener->Run(), NULL) == B_INTERRUPTED)
--		;
-+	// Wait for the scan to report completion -- but not forever. net80211
-+	// can accept a scan request, returning success rather than EINPROGRESS,
-+	// without ever running one through to completion: the request is folded
-+	// into the scan already in flight, whose own completion was reported
-+	// before this listener existed. B_NETWORK_WLAN_SCANNED then never
-+	// arrives and this wait never ends. Measured on an AR928X (168c:002a):
-+	// issuing a second `ifconfig <device> scan` while one was still running
-+	// left three of them parked here for over ten minutes, holding the
-+	// device's scan state, until they were killed by hand -- while the same
-+	// scan, run alone afterwards, completed in under twenty seconds.
-+	//
-+	// Twenty seconds is roughly twice a full-band active scan on that
-+	// hardware, so a scan that has not reported in by then is not late, it
-+	// is not coming. Report the timeout rather than pretending success:
-+	// ifconfig(1) prints it and exits instead of listing a stale cache as
-+	// if it were a fresh result.
-+	thread_id listenerThread = listener->Run();
-+		// Capture a messenger while the looper is known to be alive: past
-+		// this point it may quit and delete itself at any moment.
-+	BMessenger listenerMessenger(NULL, listener);
-+	const bigtime_t deadline = system_time() + 20 * 1000000LL;
-+
-+	status_t waitStatus;
-+	do {
-+		waitStatus = wait_for_thread_etc(listenerThread, B_ABSOLUTE_TIMEOUT,
-+			deadline, NULL);
-+	} while (waitStatus == B_INTERRUPTED);
-+
-+	if (waitStatus == B_TIMED_OUT) {
-+		listenerMessenger.SendMessage(B_QUIT_REQUESTED);
-+		while (wait_for_thread(listenerThread, NULL) == B_INTERRUPTED)
-+			;
-+		return B_TIMED_OUT;
-+	}
-+
- 	return B_OK;
- }
- 
 diff --git a/src/kits/tracker/Utilities.cpp b/src/kits/tracker/Utilities.cpp
-index a360524070..0674b98314 100644
+index 0a316d0808..bb83567d15 100644
 --- a/src/kits/tracker/Utilities.cpp
 +++ b/src/kits/tracker/Utilities.cpp
 @@ -53,6 +53,7 @@ All rights reserved.
@@ -9632,7 +7115,7 @@ index a360524070..0674b98314 100644
  #include <StorageDefs.h>
  #include <TextView.h>
  #include <Volume.h>
-@@ -1484,6 +1485,52 @@ GetAppIconFromAttr(BFile* file, BBitmap* icon, icon_size which)
+@@ -1483,6 +1484,52 @@ GetAppIconFromAttr(BFile* file, BBitmap* icon, icon_size which)
  	// the resource fork is scanned to read the icons
  
  //#ifdef B_APP_FILE_INFO_IS_FAST
@@ -9686,7 +7169,7 @@ index a360524070..0674b98314 100644
  	return appFileInfo.GetIcon(icon, which);
  //#else
 diff --git a/src/libs/compat/freebsd_wlan/net80211/ieee80211_ioctl.c b/src/libs/compat/freebsd_wlan/net80211/ieee80211_ioctl.c
-index 527fa1a1b6..c917872d06 100644
+index 87c9265c48..09f27553ff 100644
 --- a/src/libs/compat/freebsd_wlan/net80211/ieee80211_ioctl.c
 +++ b/src/libs/compat/freebsd_wlan/net80211/ieee80211_ioctl.c
 @@ -1651,6 +1651,22 @@ setmlme_assoc_sta(struct ieee80211vap *vap,
@@ -9736,10 +7219,10 @@ index 527fa1a1b6..c917872d06 100644
  		/* NB: clobbers previous settings */
  		vap->iv_scanreq_flags = sr->sr_flags;
 diff --git a/src/libs/compat/freebsd_wlan/net80211/ieee80211_scan_sta.c b/src/libs/compat/freebsd_wlan/net80211/ieee80211_scan_sta.c
-index 529552d371..ffa95d38a0 100644
+index 4588488670..5fb0e55cbd 100644
 --- a/src/libs/compat/freebsd_wlan/net80211/ieee80211_scan_sta.c
 +++ b/src/libs/compat/freebsd_wlan/net80211/ieee80211_scan_sta.c
-@@ -1281,7 +1281,26 @@ sta_pick_bss(struct ieee80211_scan_state *ss, struct ieee80211vap *vap)
+@@ -1348,7 +1348,26 @@ sta_pick_bss(struct ieee80211_scan_state *ss, struct ieee80211vap *vap)
  	/*
  	 * Automatic sequencing; look for a candidate and
  	 * if found join the network.
@@ -9851,10 +7334,10 @@ index 5d76dd4fdc..fb8caf8850 100644
  
  #endif
 diff --git a/src/servers/app/drawing/interface/local/AccelerantHWInterface.cpp b/src/servers/app/drawing/interface/local/AccelerantHWInterface.cpp
-index 53fa2e0de0..ef0283fd24 100644
+index 1615bb1b54..c56134dbeb 100644
 --- a/src/servers/app/drawing/interface/local/AccelerantHWInterface.cpp
 +++ b/src/servers/app/drawing/interface/local/AccelerantHWInterface.cpp
-@@ -1374,9 +1374,14 @@ AccelerantHWInterface::SetCursor(ServerCursor* cursor)
+@@ -1465,9 +1465,14 @@ AccelerantHWInterface::SetCursor(ServerCursor* cursor)
  		return;
  
  	bool cursorSet = false;
@@ -9870,7 +7353,7 @@ index 53fa2e0de0..ef0283fd24 100644
  		// Bitmap cursor
  		// TODO are x and y switched for this, too?
  		uint16 xHotSpot = (uint16)cursor->GetHotSpot().x;
-@@ -1391,7 +1396,7 @@ AccelerantHWInterface::SetCursor(ServerCursor* cursor)
+@@ -1482,7 +1487,7 @@ AccelerantHWInterface::SetCursor(ServerCursor* cursor)
  			cursor->Bits()) == B_OK;
  	}
  
@@ -9879,7 +7362,7 @@ index 53fa2e0de0..ef0283fd24 100644
  		&& fAccSetCursorShape != NULL) {
  		// BeOS BCursor, 16x16 monochrome
  		uint8 size = cursor->CursorData()[0];
-@@ -1458,6 +1463,33 @@ AccelerantHWInterface::SetCursor(ServerCursor* cursor)
+@@ -1549,6 +1554,33 @@ AccelerantHWInterface::SetCursor(ServerCursor* cursor)
  }
  
  
@@ -9914,10 +7397,10 @@ index 53fa2e0de0..ef0283fd24 100644
  AccelerantHWInterface::SetCursorVisible(bool visible)
  {
 diff --git a/src/servers/app/drawing/interface/local/AccelerantHWInterface.h b/src/servers/app/drawing/interface/local/AccelerantHWInterface.h
-index 38b0f457af..b9f066e9de 100644
+index cdbbca3de1..7fd4664fc0 100644
 --- a/src/servers/app/drawing/interface/local/AccelerantHWInterface.h
 +++ b/src/servers/app/drawing/interface/local/AccelerantHWInterface.h
-@@ -79,6 +79,8 @@ public:
+@@ -83,6 +83,8 @@ public:
  
  	// cursor handling
  	virtual	void				SetCursor(ServerCursor* cursor);
@@ -9927,22 +7410,10 @@ index 38b0f457af..b9f066e9de 100644
  	virtual	void				MoveCursorTo(float x, float y);
  
 diff --git a/src/servers/bluetooth/BluetoothServer.cpp b/src/servers/bluetooth/BluetoothServer.cpp
-index 9c1dc88669..ca37d68706 100644
+index f33f2040ac..521e0f590f 100644
 --- a/src/servers/bluetooth/BluetoothServer.cpp
 +++ b/src/servers/bluetooth/BluetoothServer.cpp
-@@ -151,6 +151,11 @@ void BluetoothServer::MessageReceived(BMessage* message)
- 					lDeviceImpl->GetID());
- 			} else {
- 				TRACE_BT("BluetoothServer: Adding LocalDevice hci id invalid\n");
-+				// Never added to fLocalDevicesList, so nothing will ever
-+				// delete it either -- and calling Launch() on a delegate
-+				// that never got a usable file descriptor is pointless.
-+				delete lDeviceImpl;
-+				break;
- 			}
- 
- 			status = B_WOULD_BLOCK;
-@@ -493,9 +498,8 @@ status_t
+@@ -697,9 +697,8 @@ status_t
  BluetoothServer::HandleSimpleRequest(BMessage* message, BMessage* reply)
  {
  	LocalDeviceImpl* lDeviceImpl = LocateDelegateFromMessage(message);
@@ -9953,7 +7424,7 @@ index 9c1dc88669..ca37d68706 100644
  
  	const char* propertyRequested;
  
-@@ -512,11 +516,13 @@ BluetoothServer::HandleSimpleRequest(BMessage* message, BMessage* reply)
+@@ -716,11 +715,13 @@ BluetoothServer::HandleSimpleRequest(BMessage* message, BMessage* reply)
  	// we are gonna need issue the command ...
  	if (lDeviceImpl->ProcessSimpleRequest(DetachCurrentMessage()) == B_OK)
  		return B_WOULD_BLOCK;
@@ -10104,7 +7575,7 @@ index 3d8d3b9c49..c8059de8ec 100644
  
  #endif
 diff --git a/src/servers/launch/Job.cpp b/src/servers/launch/Job.cpp
-index ac869cfb84..63a396c562 100644
+index f2ed484256..1cf7e30c6f 100644
 --- a/src/servers/launch/Job.cpp
 +++ b/src/servers/launch/Job.cpp
 @@ -11,6 +11,7 @@
@@ -10115,7 +7586,7 @@ index ac869cfb84..63a396c562 100644
  #include <Roster.h>
  
  #include <MessagePrivate.h>
-@@ -386,15 +387,82 @@ Job::Launch()
+@@ -389,15 +390,82 @@ Job::Launch()
  		BString signature("application/");
  		signature << Name();
  
@@ -10201,213 +7672,8 @@ index ac869cfb84..63a396c562 100644
  		_SetLaunchStatus(status);
  		return status;
  	}
-diff --git a/src/servers/media/DefaultManager.cpp b/src/servers/media/DefaultManager.cpp
-index eb6f33e37b..7c764500ea 100644
---- a/src/servers/media/DefaultManager.cpp
-+++ b/src/servers/media/DefaultManager.cpp
-@@ -454,6 +454,15 @@ DefaultManager::_RescanThread()
- 				true);
- 			fPhysicalAudioIn = saved;
- 		}
-+		// The same for a camera: a saved one that appears later replaces
-+		// the one standing in for it.
-+		if (fPhysicalVideoIn != -1
-+			&& fUsingFallback[_TypeIndex(kMsgTypeVideoIn)]) {
-+			media_node_id saved = fPhysicalVideoIn;
-+			_FindPhysical(&saved, kMsgTypeVideoIn, true, B_MEDIA_RAW_VIDEO,
-+				true);
-+			fPhysicalVideoIn = saved;
-+		}
- 
- 		if (fAudioMixer == -1)
- 			_FindAudioMixer();
-@@ -707,6 +716,51 @@ DefaultManager::_FindPhysical(volatile media_node_id *id, uint32 default_type,
- }
- 
- 
-+/*!	\a node was unregistered, or its team is gone. A default video input
-+	that still named it would be handed out to every caller of
-+	BMediaRoster::GetVideoInput() until the next start of the media services,
-+	and connecting to it fails. NodeManager::GetDefaultNode() picks the next
-+	one.
-+*/
-+void
-+DefaultManager::NodeRemoved(media_node_id node)
-+{
-+	if (node > 0 && fPhysicalVideoIn == node) {
-+		syslog(LOG_NOTICE, "media_server: default video input %" B_PRId32
-+			" is gone\n", node);
-+		fPhysicalVideoIn = -1;
-+	}
-+}
-+
-+
-+/*!	Makes \a node, a live physical video producer that NodeManager found, the
-+	default video input, as _FindPhysical() does with the first real device
-+	when there is no default. The rescan only looks while the default is
-+	unset and only when it is asked to run; a camera node that appeared
-+	outside of one, or replaced a node that went away, was never assigned, and
-+	BMediaRoster::GetVideoInput() kept returning B_NAME_NOT_FOUND to CodyCam
-+	with the camera running.
-+
-+	If a different camera is saved as the default, this one only stands in
-+	for it: SaveState() keeps the saved one, and a rescan goes back to it
-+	once it is there.
-+*/
-+void
-+DefaultManager::UseVideoInput(media_node_id node)
-+{
-+	BMessage saved;
-+	const bool fallback = _SavedDefault(kMsgTypeVideoIn, &saved);
-+
-+	fPhysicalVideoIn = node;
-+	fUsingFallback[_TypeIndex(kMsgTypeVideoIn)] = fallback;
-+	syslog(LOG_NOTICE, "media_server: no default video input; using node %"
-+		B_PRId32 "%s\n", node, fallback ? " until the saved one is present"
-+			: "");
-+	if (fallback)
-+		Rescan();
-+}
-+
-+
- /*!	Index into fUsingFallback[] for a saved-settings type. */
- int32
- DefaultManager::_TypeIndex(uint32 defaultType)
-diff --git a/src/servers/media/DefaultManager.h b/src/servers/media/DefaultManager.h
-index becddab9c7..fbdedf0e54 100644
---- a/src/servers/media/DefaultManager.h
-+++ b/src/servers/media/DefaultManager.h
-@@ -42,6 +42,12 @@ public:
- 									int32 *input_id, node_type type);
- 			status_t			Rescan();
- 
-+			// For NodeManager, which holds its lock: a node that is
-+			// gone stops being the default video input, and a live physical
-+			// video producer becomes it when there is none.
-+			void				NodeRemoved(media_node_id node);
-+			void				UseVideoInput(media_node_id node);
-+
- 			void				Dump();
- 
- 			void 				CleanupTeam(team_id team);
-diff --git a/src/servers/media/NodeManager.cpp b/src/servers/media/NodeManager.cpp
-index 076545d776..f6fc216947 100644
---- a/src/servers/media/NodeManager.cpp
-+++ b/src/servers/media/NodeManager.cpp
-@@ -130,7 +130,30 @@ NodeManager::GetDefaultNode(node_type type, media_node_id* _nodeID,
- 	char* inputName, int32* _inputID)
- {
- 	BAutolock _(this);
--	return fDefaultManager->Get(_nodeID, inputName, _inputID, type);
-+	status_t status = fDefaultManager->Get(_nodeID, inputName, _inputID,
-+		type);
-+	if (type != VIDEO_INPUT)
-+		return status;
-+
-+	// A default video input whose node is gone is no default.
-+	if (status == B_OK && fNodeMap.find(*_nodeID) == fNodeMap.end()) {
-+		fDefaultManager->NodeRemoved(*_nodeID);
-+		status = B_NAME_NOT_FOUND;
-+	}
-+	if (status != B_NAME_NOT_FOUND)
-+		return status;
-+
-+	// None assigned: take a live camera, as the default audio input is the
-+	// first real physical input. Looked up here, under the lock, rather
-+	// than by a rescan, which asks this server through BMediaRoster and so
-+	// cannot run in the thread serving this request.
-+	media_node_id id = _FindPhysicalVideoInput();
-+	if (id < 0)
-+		return B_NAME_NOT_FOUND;
-+
-+	fDefaultManager->UseVideoInput(id);
-+	*_nodeID = id;
-+	return B_OK;
- }
- 
- 
-@@ -234,6 +257,7 @@ NodeManager::UnregisterNode(media_node_id id, team_id team,
- 		*_flavorID = node.flavor_id;
- 
- 	fNodeMap.erase(found);
-+	fDefaultManager->NodeRemoved(id);
- 
- 	TRACE("NodeManager::UnregisterNode leave: node %" B_PRId32 ", addon_id %"
- 		B_PRId32 ", flavor_id %" B_PRId32 " team %" B_PRId32 "\n", id,
-@@ -1163,8 +1187,10 @@ NodeManager::CleanupTeam(team_id team)
- 				", team %" B_PRId32 "\n", node.node_id, team);
- 			// Ensure the slave node is removed from it's timesource
- 			_NotifyTimeSource(node);
-+			const media_node_id nodeID = node.node_id;
- 			fNodeMap.erase(remove);
--			BPrivate::media::notifications::NodesDeleted(&node.node_id, 1);
-+			fDefaultManager->NodeRemoved(nodeID);
-+			BPrivate::media::notifications::NodesDeleted(&nodeID, 1);
- 			continue;
- 		}
- 
-@@ -1182,8 +1208,10 @@ NodeManager::CleanupTeam(team_id team)
- 
- 				// Ensure the slave node is removed from it's timesource
- 				_NotifyTimeSource(node);
-+				const media_node_id nodeID = node.node_id;
- 				fNodeMap.erase(remove);
--				BPrivate::media::notifications::NodesDeleted(&node.node_id, 1);
-+				fDefaultManager->NodeRemoved(nodeID);
-+				BPrivate::media::notifications::NodesDeleted(&nodeID, 1);
- 			} else
- 				node.team_ref_count.erase(teamRef);
- 		}
-@@ -1387,6 +1415,35 @@ NodeManager::_AcquireNodeReference(media_node_id id, team_id team)
- }
- 
- 
-+/*!	The first registered node that is a physical input producing video,
-+	raw video preferred to encoded; -1 if there is none. Its outputs are
-+	known once it published them, which BMediaRoster::RegisterNode() does
-+	right after registering it.
-+*/
-+media_node_id
-+NodeManager::_FindPhysicalVideoInput()
-+{
-+	const media_type types[] = { B_MEDIA_RAW_VIDEO, B_MEDIA_ENCODED_VIDEO };
-+	const uint64 kinds = B_BUFFER_PRODUCER | B_PHYSICAL_INPUT;
-+
-+	for (size_t i = 0; i < sizeof(types) / sizeof(types[0]); i++) {
-+		for (NodeMap::iterator iterator = fNodeMap.begin();
-+				iterator != fNodeMap.end(); iterator++) {
-+			registered_node& node = iterator->second;
-+			if ((node.kinds & kinds) != kinds)
-+				continue;
-+
-+			for (OutputList::iterator output = node.output_list.begin();
-+					output != node.output_list.end(); output++) {
-+				if (output->format.type == types[i])
-+					return node.node_id;
-+			}
-+		}
-+	}
-+	return -1;
-+}
-+
-+
- void
- NodeManager::_NotifyTimeSource(registered_node& node)
- {
-diff --git a/src/servers/media/NodeManager.h b/src/servers/media/NodeManager.h
-index fab52e4f08..88ff2ca7b0 100644
---- a/src/servers/media/NodeManager.h
-+++ b/src/servers/media/NodeManager.h
-@@ -157,6 +157,7 @@ private:
- 			status_t			_AcquireNodeReference(media_node_id id,
- 									team_id team);
- 			void				_NotifyTimeSource(registered_node& node);
-+			media_node_id		_FindPhysicalVideoInput();
- 
- private:
- 			typedef std::map<media_addon_id, registered_node> NodeMap;
 diff --git a/src/servers/net/AutoconfigLooper.cpp b/src/servers/net/AutoconfigLooper.cpp
-index 92290c41d0..e254a685bd 100644
+index 0c745e9c48..fecbc23d1d 100644
 --- a/src/servers/net/AutoconfigLooper.cpp
 +++ b/src/servers/net/AutoconfigLooper.cpp
 @@ -11,13 +11,17 @@
@@ -10424,175 +7690,59 @@ index 92290c41d0..e254a685bd 100644
  #include <sys/sockio.h>
 +#include <syslog.h>
  
-+#include <NetworkDevice.h>
++#include <MessageRunner.h>
+ #include <NetworkDevice.h>
  #include <NetworkInterface.h>
  #include <NetworkNotifications.h>
- 
-@@ -26,8 +30,23 @@
+@@ -29,6 +33,7 @@
  
  
  static const uint32 kMsgReadyToRun = 'rdyr';
--static const bigtime_t kAutoJoinTimeout = 30000000LL;
--	// 30 seconds
 +static const uint32 kMsgJoinCheck = 'jnck';
-+static const bigtime_t kJoinNetworkRetryTimeout = 30000000;
-+	// 30 seconds. This has to exceed how long a join can legitimately take,
-+	// because a retry is not free: the new join request deauthenticates
-+	// whatever the previous one was in the middle of. Retrying too eagerly
-+	// therefore kills attempts that were about to succeed, and the interface
-+	// livelocks -- AUTH, deauth (reason 3), INIT, SCAN, AUTH, and round again
-+	// until it gives up with no link at all.
-+	//
-+	// It was 8 seconds, which is under what authentication plus association
-+	// plus the WPA2 four-way handshake can take on slow hardware while the
-+	// rest of the boot is still competing for the CPU. That is exactly when
-+	// this matters, and it made wireless fail on roughly one boot in seven.
-+static const bigtime_t kJoinNetworkRetryTimeoutMax = 120000000;
-+	// 2 minutes. Each unsuccessful round doubles the wait, so a network that
-+	// simply is not joinable is retried a few times and then left alone
-+	// rather than being hammered every time a scan completes.
- 
- 
- AutoconfigLooper::AutoconfigLooper(BMessenger target, const char* device)
-@@ -37,7 +56,10 @@ AutoconfigLooper::AutoconfigLooper(BMessenger target, const char* device)
- 	fCurrentClient(NULL),
- 	fLastMediaStatus(0),
- 	fJoiningNetwork(false),
--	fJoinStarted(0)
-+	fJoiningNetworkSince(0),
-+	fJoinNetworkRetryTimeout(kJoinNetworkRetryTimeout),
+ // How long an auto-join attempt may take before the next scan starts another
+ // one. Each attempt that fails doubles it, so a network that cannot be joined
+ // (wrong password, the supplicant asking for one) is not joined again every
+@@ -53,6 +58,8 @@ AutoconfigLooper::AutoconfigLooper(BMessenger target, const char* device,
+ 	fConfigured(false),
+ 	fJoinStarted(0),
+ 	fJoinTimeout(kMinAutoJoinTimeout),
 +	fJoinCheckRunner(NULL),
-+	fJoinGeneration(0)
++	fJoinGeneration(0),
+ 	fAutoIPv4(autoIPv4),
+ 	fAutoIPv6(autoIPv6)
  {
- 	BMessage ready(kMsgReadyToRun);
- 	PostMessage(&ready);
-@@ -46,6 +68,7 @@ AutoconfigLooper::AutoconfigLooper(BMessenger target, const char* device)
+@@ -63,6 +70,7 @@ AutoconfigLooper::AutoconfigLooper(BMessenger target, const char* device,
  
  AutoconfigLooper::~AutoconfigLooper()
  {
 +	delete fJoinCheckRunner;
+ 	stop_watching_network(this);
  	_RemoveClient();
- }
- 
-@@ -184,14 +207,23 @@ AutoconfigLooper::_NetworkMonitorNotification(BMessage* message)
- 				break;
- 
- 			if ((fLastMediaStatus & IFM_ACTIVE) == 0 && (media & IFM_ACTIVE) != 0) {
-+				// The join worked; the next one after a link loss starts
-+				// from the short grace period again.
-+				fJoinNetworkRetryTimeout = kJoinNetworkRetryTimeout;
+ 	_RemoveSLAAC();
+@@ -238,6 +246,59 @@ AutoconfigLooper::_RequestAutoJoin()
+ 	BMessage message(kMsgAutoJoinNetwork);
+ 	message.AddString("device", fDevice);
+ 	fTarget.SendMessage(&message);
++	_ArmJoinCheck(fJoinTimeout + 1000000);
++}
 +
- 				// Reconfigure the interface when we have a link again
- 				_ConfigureIPv4();
- 				//_ConfigureIPv6();	// TODO: router advertisement and dhcpv6
- 			} else if ((media & IFM_ACTIVE) == 0) {
- 				_RemoveClient();
--				// A lost link may be re-joined on the next scan.
--				if ((fLastMediaStatus & IFM_ACTIVE) != 0)
 +
-+				if ((fLastMediaStatus & IFM_ACTIVE) != 0 && fJoiningNetwork) {
-+					// A wireless link was lost. The next completed scan may
-+					// rejoin at once, and the check covers the case where no
-+					// scan comes, which is the same dead end as a failed join.
- 					fJoiningNetwork = false;
-+					_ArmJoinCheck();
-+				}
- 			}
- 
- 			fLastMediaStatus = media;
-@@ -200,28 +232,150 @@ AutoconfigLooper::_NetworkMonitorNotification(BMessage* message)
- 
- 		case B_NETWORK_WLAN_SCANNED:
- 		{
--			if ((fLastMediaStatus & IFM_ACTIVE) != 0
--				|| (fJoiningNetwork
--					&& system_time() - fJoinStarted < kAutoJoinTimeout)) {
--				// We already have a link or are already joining.
-+			if ((fLastMediaStatus & IFM_ACTIVE) != 0) {
-+				// We already have a link.
-+				//
-+				// This used to make an exception for links to *open*
-+				// networks, on the theory that such a link was probably not
-+				// one anyone asked for: net80211's candidate scan would
-+				// auto-join before any specific network had been requested,
-+				// and because IEEE80211_F_PRIVACY is unset until a real join
-+				// request configures it, the only candidates it could pick
-+				// were open APs. So an unconfigured interface could come up
-+				// "connected" to some unrelated open AP and this check would
-+				// treat that as done forever.
-+				//
-+				// That is fixed where it belongs now -- sta_pick_bss() in
-+				// ieee80211_scan_sta.c refuses to auto-join at all until a
-+				// desired SSID has been set -- which leaves the exception
-+				// here with nothing to fix and one real cost: a link to an
-+				// open network the user chose deliberately (a guest or cafe
-+				// network, which is most of them) is not distinguishable
-+				// from the accidental kind. Re-joining on every completed
-+				// scan deauthenticates that working link over and over.
-+				break;
-+			}
++/*!	RenkuOS vaio-p: makes sure a join that fails is noticed even when nothing
++	else happens.
 +
-+			if (fJoiningNetwork
-+					&& system_time() - fJoiningNetworkSince
-+						< fJoinNetworkRetryTimeout) {
-+				// A join attempt is still within its grace period; give it
-+				// a chance to complete instead of overlapping another one.
- 				break;
- 			}
- 
--			// One attempt in flight; if it has not produced a link within
--			// kAutoJoinTimeout (wrong network, supplicant gave up, ...),
--			// the next scan notification retries.
-+			if (fJoiningNetwork) {
-+				// This is a retry: the previous attempt used up its whole
-+				// window without producing a link. Back off before the next
-+				// one so a network that cannot be joined is not retried
-+				// forever at a fixed interval.
-+				fJoinNetworkRetryTimeout *= 2;
-+				if (fJoinNetworkRetryTimeout > kJoinNetworkRetryTimeoutMax)
-+					fJoinNetworkRetryTimeout = kJoinNetworkRetryTimeoutMax;
-+			}
-+
- 			fJoiningNetwork = true;
--			fJoinStarted = system_time();
-+			fJoiningNetworkSince = system_time();
-+			syslog(LOG_NOTICE, "net_server: %s: scan completed with no link, "
-+				"asking for an auto join", fDevice.String());
-+				// The auto join request below is fire-and-forget -- this
-+				// looper doesn't currently get told whether it actually
-+				// succeeded (that needs infrastructure to discern a scan
-+				// reason, see the wpa_supplicant TODOs). Retrying after a
-+				// grace period instead of only ever trying once means a
-+				// join attempt that loses a race with something else
-+				// disrupting the interface (e.g. right after boot) isn't
-+				// stuck forever with no link and no further attempts.
- 
- 			BMessage message(kMsgAutoJoinNetwork);
- 			message.AddString("device", fDevice);
--			fTarget.SendMessage(&message);
-+			fTarget.SendMessage(&message, this);
-+			_ArmJoinCheck();
- 			break;
- 		}
- 	}
- }
- 
- 
-+/*!	Makes sure a join that fails is noticed even when nothing else happens.
-+
-+	The retry above only runs when a scan completes, and a failed join can
-+	leave nothing scanning: measured on the VAIO P, wpa_supplicant gave up on
-+	an authentication that got no answer, the interface went AUTH -> INIT, and
++	The retry runs when a scan completes, and a failed join can leave nothing
++	scanning: measured on the VAIO P, wpa_supplicant gave up on an
++	authentication that got no answer, the interface went AUTH -> INIT, and
 +	no scan -- so no retry -- followed for as long as the machine stayed up.
-+	So every join also arms a one-shot check for just after its grace period.
-+	If there is no link by then, it asks for a scan, and the scan's
-+	completion runs the retry, with its backoff, exactly as if the scan had
-+	happened on its own. A scan rather than a join, because net_server only
-+	joins networks it can see in the scan results, and an interface that fell
-+	back to INIT may have none left.
++	So every join, and every loss of a link, arms a one-shot check. If there
++	is no link by then, it asks for a scan, and the scan's completion runs the
++	retry, with its backoff, as if the scan had happened on its own. A scan
++	rather than a join, because the net_server only joins networks it can see
++	in the scan results, and an interface that fell back to INIT may have none
++	left.
 +*/
 +void
-+AutoconfigLooper::_ArmJoinCheck()
++AutoconfigLooper::_ArmJoinCheck(bigtime_t delay)
 +{
 +	delete fJoinCheckRunner;
 +	fJoinGeneration++;
@@ -10600,7 +7750,7 @@ index 92290c41d0..e254a685bd 100644
 +	BMessage check(kMsgJoinCheck);
 +	check.AddInt32("generation", fJoinGeneration);
 +	fJoinCheckRunner = new(std::nothrow) BMessageRunner(BMessenger(this),
-+		&check, fJoinNetworkRetryTimeout + 1000000, 1);
++		&check, delay, 1);
 +}
 +
 +
@@ -10619,144 +7769,85 @@ index 92290c41d0..e254a685bd 100644
 +
 +	BNetworkDevice device(fDevice.String());
 +	status_t status = device.Scan(false, true);
-+	syslog(LOG_NOTICE, "net_server: %s: no link %" B_PRIdBIGTIME " s after "
-+		"joining, requesting a scan to retry: %s\n", fDevice.String(),
-+		fJoinNetworkRetryTimeout / 1000000, strerror(status));
++	syslog(LOG_NOTICE, "net_server: %s: still no link, requesting a scan to "
++		"retry the join: %s\n", fDevice.String(), strerror(status));
 +	if (status != B_OK) {
-+		// The device could not scan right now; look again one maximum
-+		// grace period later rather than giving up on it.
-+		delete fJoinCheckRunner;
-+		BMessage check(kMsgJoinCheck);
-+		check.AddInt32("generation", fJoinGeneration);
-+		fJoinCheckRunner = new(std::nothrow) BMessageRunner(BMessenger(this),
-+			&check, kJoinNetworkRetryTimeoutMax, 1);
++		// The device could not scan now; look again later rather than give
++		// up on it.
++		_ArmJoinCheck(kMaxAutoJoinTimeout);
 +	}
-+}
-+
-+
-+/*!	NetServer's answer to an auto join request.
-+
-+	When none of the configured networks was in the scan results, no join
-+	request went out, and there is nothing to give a grace period to. Waiting
-+	one out anyway cost this machine 30 seconds of wireless on every boot:
-+	the first scan after the interface comes up rarely sees every AP yet, the
-+	auto join found nothing, and the network that the second scan two seconds
-+	later did see was only tried when the grace period ran out. Clearing the
-+	flag makes the next completed scan try again at once, and leaves the
-+	backoff alone, since no join failed.
-+*/
-+void
-+AutoconfigLooper::_AutoJoinResult(BMessage* message)
-+{
-+	int32 status;
-+	if (message->FindInt32("status", &status) != B_OK || status == B_OK)
-+		return;
-+
-+	if ((fLastMediaStatus & IFM_ACTIVE) == 0)
-+		fJoiningNetwork = false;
-+}
-+
-+
- void
- AutoconfigLooper::MessageReceived(BMessage* message)
- {
-@@ -238,6 +392,14 @@ AutoconfigLooper::MessageReceived(BMessage* message)
- 			_NetworkMonitorNotification(message);
+ }
+ 
+ 
+@@ -323,6 +384,10 @@ AutoconfigLooper::_NetworkMonitorNotification(BMessage* message)
+ 				if (fConfigured)
+ 					fJoiningNetwork = false;
+ 				fConfigured = false;
++				// The next completed scan rejoins; the check covers the case
++				// where no scan comes.
++				if ((fLastMediaStatus & IFM_ACTIVE) != 0)
++					_ArmJoinCheck(fJoinTimeout + 1000000);
+ 			}
+ 
+ 			fLastMediaStatus = media;
+@@ -387,6 +452,10 @@ AutoconfigLooper::MessageReceived(BMessage* message)
+ 			fJoiningNetwork = false;
  			break;
  
 +		case kMsgJoinCheck:
 +			_JoinCheck(message);
 +			break;
 +
-+		case kMsgAutoJoinNetworkResult:
-+			_AutoJoinResult(message);
-+			break;
-+
  		default:
  			BLooper::MessageReceived(message);
  			break;
 diff --git a/src/servers/net/AutoconfigLooper.h b/src/servers/net/AutoconfigLooper.h
-index 0d086c88c3..268741f7d6 100644
+index 55a6e3e0c1..7b29505f1f 100644
 --- a/src/servers/net/AutoconfigLooper.h
 +++ b/src/servers/net/AutoconfigLooper.h
-@@ -11,6 +11,7 @@
+@@ -17,6 +17,7 @@
+ #include <set>
  
- #include <Looper.h>
- #include <Messenger.h>
-+#include <MessageRunner.h>
- #include <String.h>
- #include <netinet6/in6.h>
+ class AutoconfigClient;
++class BMessageRunner;
+ class DHCPv6Client;
+ class SLAACClient;
  
-@@ -32,13 +33,19 @@ private:
- 			void				_ConfigureIPv4Failed();
+@@ -51,6 +52,8 @@ private:
+ 			void				_SetConfiguring(int family, bool configuring);
+ 			bool				_IsConfiguring(int family) const;
+ 			void				_RequestAutoJoin();
++			void				_ArmJoinCheck(bigtime_t delay);
++			void				_JoinCheck(BMessage* message);
  			void				_ReadyToRun();
  			void				_NetworkMonitorNotification(BMessage* message);
-+			void				_ArmJoinCheck();
-+			void				_JoinCheck(BMessage* message);
-+			void				_AutoJoinResult(BMessage* message);
  
- 			BMessenger			fTarget;
- 			BString				fDevice;
- 			AutoconfigClient*	fCurrentClient;
- 			int32				fLastMediaStatus;
- 			bool				fJoiningNetwork;
--			bigtime_t			fJoinStarted;
-+			bigtime_t			fJoiningNetworkSince;
-+			bigtime_t			fJoinNetworkRetryTimeout;
+@@ -64,6 +67,8 @@ private:
+ 			bool				fConfigured;
+ 			bigtime_t			fJoinStarted;
+ 			bigtime_t			fJoinTimeout;
 +			BMessageRunner*		fJoinCheckRunner;
 +			int32				fJoinGeneration;
- };
- 
- #endif	// AUTOCONFIG_LOOPER_H
+ 			bool				fAutoIPv4;
+ 			bool				fAutoIPv6;
+ 			std::set<int>		fConfiguringFamilies;
 diff --git a/src/servers/net/NetServer.cpp b/src/servers/net/NetServer.cpp
-index db5128655d..9aa31529a2 100644
+index 493d44a46d..b6cf93254f 100644
 --- a/src/servers/net/NetServer.cpp
 +++ b/src/servers/net/NetServer.cpp
-@@ -97,7 +97,8 @@ private:
- 			status_t			_AutoJoinNetwork(const BMessage& message);
- 			status_t			_JoinNetwork(const BMessage& message,
- 									const BNetworkAddress* address = NULL,
--									const char* name = NULL);
-+									const char* name = NULL,
-+									bool automatic = false);
- 			void				_RememberNetwork(const BMessage& message);
- 			status_t			_LeaveNetwork(const BMessage& message);
- 
-@@ -236,7 +237,12 @@ NetServer::MessageReceived(BMessage* message)
- 
- 		case kMsgAutoJoinNetwork:
- 		{
--			_AutoJoinNetwork(*message);
-+			// The reply tells the AutoconfigLooper whether a join request
-+			// actually went out, so it only waits out a grace period for a
-+			// join that exists.
-+			BMessage reply(kMsgAutoJoinNetworkResult);
-+			reply.AddInt32("status", _AutoJoinNetwork(*message));
-+			message->SendReply(&reply);
- 			break;
- 		}
- 
-@@ -559,7 +565,7 @@ NetServer::_ConfigureInterface(BMessage& message)
- 		BNetworkDevice device(name);
- 		if (device.IsWireless() && !device.HasLink()) {
- 			status_t status = _JoinNetwork(message,
--				addressStatus == B_OK ? &address : NULL, networkName);
-+				addressStatus == B_OK ? &address : NULL, networkName, true);
- 			if (status != B_OK) {
- 				fprintf(stderr, "%s: joining network \"%s\" failed: %s\n",
- 					interface.Name(), networkName, strerror(status));
-@@ -944,6 +950,29 @@ NetServer::_HandleDeviceMonitor(BMessage* message)
+@@ -1455,6 +1455,34 @@ NetServer::_HandleDeviceMonitor(BMessage* message)
  }
  
  
-+/*!	Is this SSID on the air right now?
++/*!	Is this SSID on the air right now? Returns its scan entry in \a network.
 +
-+	BNetworkDevice::GetNetwork() answers a different question -- it resolves a
-+	name or address to one scan entry -- and the auto-join fallback needs to
-+	know only whether joining the name has any chance of completing.
++	BNetworkDevice::GetNetwork() answers a different question -- it resolves
++	the configured name or address to one scan entry -- and the auto-join
++	fallback below needs to know only whether joining the name has a chance.
 +*/
 +static bool
-+is_network_in_range(BNetworkDevice& device, const char* name)
++find_network_in_range(BNetworkDevice& device, const char* name,
++	wireless_network& network)
 +{
 +	wireless_network* networks = NULL;
 +	uint32 count = 0;
@@ -10764,8 +7855,12 @@ index db5128655d..9aa31529a2 100644
 +		return false;
 +
 +	bool found = false;
-+	for (uint32 i = 0; i < count && !found; i++)
-+		found = strcmp(networks[i].name, name) == 0;
++	for (uint32 i = 0; i < count && !found; i++) {
++		if (strcmp(networks[i].name, name) == 0) {
++			network = networks[i];
++			found = true;
++		}
++	}
 +
 +	delete[] networks;
 +	return found;
@@ -10775,16 +7870,15 @@ index db5128655d..9aa31529a2 100644
  status_t
  NetServer::_AutoJoinNetwork(const BMessage& message)
  {
-@@ -960,33 +989,64 @@ NetServer::_AutoJoinNetwork(const BMessage& message)
+@@ -1471,16 +1499,38 @@ NetServer::_AutoJoinNetwork(const BMessage& message)
  	while (fSettings.GetNextNetwork(cookie, networkMessage) == B_OK) {
  		status_t status = B_ERROR;
  		wireless_network network;
 -		const char* networkName;
  		BNetworkAddress link;
  
-+		// Always read the name, even for an entry that names a MAC: the
-+		// fallback below joins by name, and this used to be left
-+		// uninitialised in that branch.
++		// Read the name also for an entry that names a MAC: the fallback
++		// below joins by name.
 +		const char* networkName = NULL;
 +		networkMessage.FindString("name", &networkName);
 +
@@ -10796,74 +7890,38 @@ index db5128655d..9aa31529a2 100644
 +		} else if (networkName != NULL)
  			status = device.GetNetwork(networkName, network);
  
- 		if (status == B_OK) {
- 			status = _JoinNetwork(message, mac != NULL ? &link : NULL,
--				network.name);
--			printf("auto join network \"%s\": %s\n", network.name,
--				strerror(status));
-+				network.name, true);
-+			syslog(LOG_NOTICE, "net_server: auto join \"%s\": %s",
-+				network.name, strerror(status));
- 			if (status == B_OK)
- 				return B_OK;
-+			continue;
++		// RenkuOS vaio-p: an entry that names a BSSID no longer in the scan
++		// results (the access point was replaced, or answers from another
++		// radio) is a dead end that is never joined, although its network
++		// is right there: the machine scanned every two minutes for half an
++		// hour without one join reaching the air, and only a join by hand
++		// -- by name -- recovered it. Join it by name then, but only when
++		// the name is actually in range: a request for an SSID that cannot
++		// answer "succeeds" (it is sent) and ends this loop before the
++		// network the user is next to is tried.
++		bool byName = false;
++		if (status != B_OK && networkName != NULL
++			&& find_network_in_range(device, networkName, network)) {
++			syslog(LOG_NOTICE, "net_server: auto join \"%s\" by name: "
++				"in range, but not as configured", networkName);
++			status = B_OK;
++			byName = true;
 +		}
 +
-+		// GetNetwork() did not resolve it, but the SSID may still be on the
-+		// air: the lookup also fails when the entry is in the cache under a
-+		// BSSID this configuration does not name, and a stored network that
-+		// cannot be resolved is the dead end behind a machine that scans
-+		// every two minutes forever without one join reaching the air. Join
-+		// it by name then -- which is what the user does by hand, and what
-+		// works. Only when it is actually in range: handing the supplicant
-+		// an SSID that cannot answer stops this loop (the request is sent,
-+		// so it "succeeds") before the network the user is sitting next to
-+		// is ever tried, which is exactly what the first version of this
-+		// did on a machine whose first stored network was a hotel's.
-+		if (networkName != NULL && is_network_in_range(device, networkName)) {
-+			status = _JoinNetwork(message, NULL, networkName, true);
-+			syslog(LOG_NOTICE, "net_server: auto join \"%s\" by name (in "
-+				"range, but GetNetwork() did not resolve it): %s",
-+				networkName, strerror(status));
-+			if (status == B_OK)
-+				return B_OK;
-+		} else if (networkName != NULL) {
-+			syslog(LOG_DEBUG, "net_server: auto join: configured network "
-+				"\"%s\" is not in range", networkName);
- 		}
- 	}
+ 		if (status == B_OK
+ 			&& network.authentication_mode > B_NETWORK_AUTHENTICATION_NONE
+ 			&& !networkMessage.HasUInt32("authentication_mode")
+@@ -1506,8 +1556,8 @@ NetServer::_AutoJoinNetwork(const BMessage& message)
+ 				continue;
+ 			}
  
-+	syslog(LOG_NOTICE, "net_server: auto join on %s: none of the configured "
-+		"networks could be joined", name);
- 	return B_NO_INIT;
- }
- 
- 
- status_t
- NetServer::_JoinNetwork(const BMessage& message, const BNetworkAddress* address,
--	const char* name)
-+	const char* name, bool automatic)
- {
- 	const char* deviceName;
- 	if (message.FindString("device", &deviceName) != B_OK)
-@@ -1118,6 +1178,17 @@ NetServer::_JoinNetwork(const BMessage& message, const BNetworkAddress* address,
- 		status = join.AddUInt32("authentication", network.authentication_mode);
- 	if (status == B_OK && password != NULL)
- 		status = join.AddString("password", password);
-+	if (status == B_OK && automatic) {
-+		// Nobody asked for this join and nobody may be at the screen. A
-+		// supplicant that knows the field (the RenkuOS build) then keeps
-+		// retrying on its own when the join times out, instead of dropping
-+		// the interface and opening its modal "Incorrect password?" dialog:
-+		// that dialog blocks its message loop, so every later join -- the
-+		// AutoconfigLooper retries included -- queued behind it unanswered
-+		// and the machine stayed offline until someone clicked it away or
-+		// rebooted (VAIO P, 2026-12-16). Other supplicants ignore it.
-+		status = join.AddBool("automatic", true);
-+	}
- 	if (status != B_OK)
- 		return status;
- 
+-			status = _JoinNetwork(message, mac != NULL ? &link : NULL,
+-				network.name);
++			status = _JoinNetwork(message,
++				mac != NULL && !byName ? &link : NULL, network.name);
+ 			printf("auto join network \"%s\": %s\n", network.name,
+ 				strerror(status));
+ 			if (status == B_OK)
 diff --git a/src/system/boot/platform/bios_ia32/bios.h b/src/system/boot/platform/bios_ia32/bios.h
 index df0ab58757..461c944179 100644
 --- a/src/system/boot/platform/bios_ia32/bios.h
@@ -12255,7 +9313,7 @@ index 30b5b69088..ba3a5ffdd3 100644
  	return B_OK;
  }
 diff --git a/src/system/kernel/arch/generic/acpi_irq_routing_table.cpp b/src/system/kernel/arch/generic/acpi_irq_routing_table.cpp
-index 9435811872..19a659ba84 100644
+index 2c7ee7c7e2..3f02540e3a 100644
 --- a/src/system/kernel/arch/generic/acpi_irq_routing_table.cpp
 +++ b/src/system/kernel/arch/generic/acpi_irq_routing_table.cpp
 @@ -292,12 +292,37 @@ choose_link_device_configurations(acpi_module_info* acpi,
@@ -12580,7 +9638,7 @@ index 7fcee05a3c..4d9d2d440e 100644
  	// add syscall to the commpage image
  	image_id image = get_commpage_image();
 diff --git a/src/system/kernel/arch/x86/Jamfile b/src/system/kernel/arch/x86/Jamfile
-index 49bbbf1798..b2d0ab987b 100644
+index 35555f1b57..f01b79331c 100644
 --- a/src/system/kernel/arch/x86/Jamfile
 +++ b/src/system/kernel/arch/x86/Jamfile
 @@ -60,6 +60,8 @@ if $(TARGET_ARCH) = x86_64 {
@@ -12684,33 +9742,11 @@ index 33d6a06c34..1e01e3def1 100644
  	if (!apic_available())
  		return;
  
-diff --git a/src/system/kernel/arch/x86/paging/X86VMTranslationMap.cpp b/src/system/kernel/arch/x86/paging/X86VMTranslationMap.cpp
-index 3bd8b89ece..2203a1f028 100644
---- a/src/system/kernel/arch/x86/paging/X86VMTranslationMap.cpp
-+++ b/src/system/kernel/arch/x86/paging/X86VMTranslationMap.cpp
-@@ -107,7 +107,7 @@ X86VMTranslationMap::Flush()
- 			smp_broadcast_ici(SMP_MSG_GLOBAL_INVALIDATE_PAGES, 0, 0, 0,
- 				NULL, SMP_MSG_FLAG_SYNC);
- 		} else {
--			InvalidateUserTLB(PagingStructures()->active_on_cpus, x86_read_cr3());
-+			InvalidateUserTLB(PagingStructures()->active_on_cpus, PagingStructures()->pgdir_phys);
- 		}
- 	} else {
- 		TRACE("flush_tmap: %d pages to invalidate, invalidate list\n",
-@@ -118,7 +118,7 @@ X86VMTranslationMap::Flush()
- 				0, (addr_t)fInvalidPages, fInvalidPagesCount, NULL,
- 				SMP_MSG_FLAG_SYNC);
- 		} else {
--			InvalidateTLBList(PagingStructures()->active_on_cpus, x86_read_cr3(),
-+			InvalidateTLBList(PagingStructures()->active_on_cpus, PagingStructures()->pgdir_phys,
- 				fInvalidPages, fInvalidPagesCount);
- 		}
- 	}
 diff --git a/src/system/kernel/fs/socket.cpp b/src/system/kernel/fs/socket.cpp
-index 416280b514..6dbaca4930 100644
+index 6ed981302f..ca22e3b769 100644
 --- a/src/system/kernel/fs/socket.cpp
 +++ b/src/system/kernel/fs/socket.cpp
-@@ -394,6 +394,19 @@ create_socket_fd(net_socket* socket, int flags, bool kernel)
+@@ -397,6 +397,19 @@ create_socket_fd(net_socket* socket, int flags, bool kernel)
  		SO_NONBLOCK, &nonBlock, &nonBlockLen);
  	if (error != B_OK)
  		return error;
@@ -12761,7 +9797,7 @@ index d7bcfafc6f..16675bb659 100644
  		// Say what was being looked for and what was actually there. The
  		// panic puts the tail of the syslog on screen, so this is the only
 diff --git a/src/system/kernel/scheduler/scheduler_cpu.h b/src/system/kernel/scheduler/scheduler_cpu.h
-index 666556036e..374ac97351 100644
+index eef1c8586a..1ec7aa1e2d 100644
 --- a/src/system/kernel/scheduler/scheduler_cpu.h
 +++ b/src/system/kernel/scheduler/scheduler_cpu.h
 @@ -141,6 +141,8 @@ public:
@@ -12822,132 +9858,6 @@ index 5b1985fa04..092eb122bc 100644
  	for (int i = 0; i < 3; i++) {
  		sAverageRunnable.ldavg[i]
  			= (sCExp[i] * sAverageRunnable.ldavg[i] + threadCount * kFScale * (kFScale - sCExp[i]))
-diff --git a/src/system/kernel/vm/ModifiedPageQueue.h b/src/system/kernel/vm/ModifiedPageQueue.h
-index 7c95db650d..988d8c7ed2 100644
---- a/src/system/kernel/vm/ModifiedPageQueue.h
-+++ b/src/system/kernel/vm/ModifiedPageQueue.h
-@@ -29,6 +29,7 @@ public:
- private:
- 	static	status_t			_WriterThreadEntry(void* _this);
- 			status_t			_PageWriter();
-+			void				_ReconcileAndNotify();
- 
- private:
- 			thread_id			fWriterThread;
-diff --git a/src/system/kernel/vm/vm.cpp b/src/system/kernel/vm/vm.cpp
-index 1dbf5f1da9..88e37be468 100644
---- a/src/system/kernel/vm/vm.cpp
-+++ b/src/system/kernel/vm/vm.cpp
-@@ -1140,6 +1140,7 @@ discard_area_range(VMArea* area, addr_t address, addr_t size)
- 	VMCache* cache = vm_area_get_locked_cache(area);
- 	if (cache->areas.First() != area || VMArea::CacheList::GetNext(area) != NULL
- 		|| !cache->consumers.IsEmpty() || cache->type != CACHE_TYPE_RAM) {
-+		vm_area_put_locked_cache(cache);
- 		return B_OK;
- 	}
- 
-diff --git a/src/system/kernel/vm/vm_page_writer.cpp b/src/system/kernel/vm/vm_page_writer.cpp
-index dd81065790..fecb5a9de6 100644
---- a/src/system/kernel/vm/vm_page_writer.cpp
-+++ b/src/system/kernel/vm/vm_page_writer.cpp
-@@ -564,19 +564,17 @@ ModifiedPageQueue::_PageWriter()
- 	page_num_t pagesSinceLastSuccessfulWrite = 0;
- 
- 	while (fWriterThread >= 0) {
--		if (queue.Count() < kNumPages && sUnderQuotaCondition.EntriesCount() == 0) {
--			// wait the full amount when nobody's waiting for us; on timeout
--			// we still write back, so modified pages reach the disk periodically
--			fPageWriterCondition.Wait(PAGES_FLUSH_DURATION_LOCAL_QUOTA, true);
-+		if (queue.Count() < kNumPages) {
-+			// wait the full amount when no one triggers us
-+			if (!fPageWriterCondition.Wait(PAGES_FLUSH_DURATION_LOCAL_QUOTA, true)) {
-+				_ReconcileAndNotify();
-+				continue;
-+			}
- 		}
- 
- 		page_num_t modifiedPages = queue.Count();
- 		if (modifiedPages == 0) {
--			if (!IsOverQuota()) {
--				// If write_modified_page_range() wrote out pages, or if
--				// modified pages were discarded, there could be waiters.
--				sUnderQuotaCondition.NotifyAll();
--			}
-+			_ReconcileAndNotify();
- 			continue;
- 		}
- 
-@@ -703,8 +701,10 @@ ModifiedPageQueue::_PageWriter()
- #ifdef TRACE_VM_PAGE_WRITER
- 		pageCollectionTime += system_time();
- #endif
--		if (numPages == 0)
-+		if (numPages == 0) {
-+			_ReconcileAndNotify();
- 			continue;
-+		}
- 
- 		// write pages to disk and do all the cleanup
- 		bigtime_t runStart = system_time();
-@@ -736,14 +736,29 @@ ModifiedPageQueue::_PageWriter()
- 		if (failedPages == 0 && numPages >= 8)
- 			fLastAveragePageWriteDuration = (system_time() - runStart) / numPages;
- 
--		if (!IsOverQuota())
--			sUnderQuotaCondition.NotifyAll();
-+		_ReconcileAndNotify();
- 	}
- 
- 	return B_OK;
- }
- 
- 
-+void
-+ModifiedPageQueue::_ReconcileAndNotify()
-+{
-+	// IsOverQuota() is the only place this queue's contribution to the global
-+	// counters is reconciled, so it has to be called on every pass of the
-+	// writer loop, including the passes that find nothing to write. A queue
-+	// that drains and is then never queried again leaves its last estimate in
-+	// sGlobalEstimatedWriteDuration for good, and once the stale total exceeds
-+	// the global quota every queue is over quota forever: waiters block in
-+	// WaitIfOverQuota() and no writer ever reaches the notify below, because
-+	// its own IsOverQuota() is false for exactly the same reason.
-+	if (!IsOverQuota())
-+		sUnderQuotaCondition.NotifyAll();
-+}
-+
-+
- /*static*/ status_t
- ModifiedPageQueue::_WriterThreadEntry(void* _this)
- {
-@@ -937,12 +952,21 @@ vm_page_schedule_write_page_range(struct VMCache *cache, uint32 firstPage,
- ModifiedPageQueue::~ModifiedPageQueue()
- {
- 	thread_id writerThread = fWriterThread;
--	if (writerThread < 0)
--		return;
-+	if (writerThread >= 0) {
-+		fWriterThread = -1;
-+		fPageWriterCondition.WakeUp();
-+		wait_for_thread(writerThread, NULL);
-+	}
- 
--	fWriterThread = -1;
--	fPageWriterCondition.WakeUp();
--	wait_for_thread(writerThread, NULL);
-+	// Take this queue's last reported figures back out of the global
-+	// counters. Without this a destroyed queue inflates them permanently,
-+	// which is the same failure as an un-reconciled drained queue.
-+	InterruptsSpinLocker locker(fLock);
-+	atomic_add64(&sGlobalModifiedCount, -fLastReportedModifiedCount);
-+	atomic_add64(&sGlobalEstimatedWriteDuration,
-+		-fLastReportedEstimatedWriteDuration);
-+	fLastReportedModifiedCount = 0;
-+	fLastReportedEstimatedWriteDuration = 0;
- }
- 
- 
 diff --git a/src/system/libroot/add-ons/icu/ICUTimeConversion.cpp b/src/system/libroot/add-ons/icu/ICUTimeConversion.cpp
 index 1417f57369..1f65c909fe 100644
 --- a/src/system/libroot/add-ons/icu/ICUTimeConversion.cpp
@@ -13074,10 +9984,10 @@ index d0ba48486a..eef7bdb4f2 100644
  		flags |= B_ABSOLUTE_REAL_TIME_TIMEOUT;
  	} else {
 diff --git a/src/system/libroot/posix/pthread/pthread_cond.cpp b/src/system/libroot/posix/pthread/pthread_cond.cpp
-index e0c4a60b9a..b26828eccd 100644
+index 7b5e16f562..a5f3f560be 100644
 --- a/src/system/libroot/posix/pthread/pthread_cond.cpp
 +++ b/src/system/libroot/posix/pthread/pthread_cond.cpp
-@@ -137,7 +137,7 @@ pthread_cond_clockwait(pthread_cond_t* cond, pthread_mutex_t* mutex,
+@@ -138,7 +138,7 @@ pthread_cond_clockwait(pthread_cond_t* cond, pthread_mutex_t* mutex,
  	clockid_t clock_id, const struct timespec* abstime)
  {
  	bigtime_t timeoutMicros;
@@ -13087,10 +9997,10 @@ index e0c4a60b9a..b26828eccd 100644
  
  	uint32 flags = 0;
 diff --git a/src/system/libroot/posix/pthread/pthread_mutex.cpp b/src/system/libroot/posix/pthread/pthread_mutex.cpp
-index 2ffffe1a27..a4cbbfc576 100644
+index 82ad8f74bd..59f50c74ef 100644
 --- a/src/system/libroot/posix/pthread/pthread_mutex.cpp
 +++ b/src/system/libroot/posix/pthread/pthread_mutex.cpp
-@@ -121,7 +121,7 @@ pthread_mutex_clocklock(pthread_mutex_t* mutex, clockid_t clock_id,
+@@ -120,7 +120,7 @@ pthread_mutex_clocklock(pthread_mutex_t* mutex, clockid_t clock_id,
  {
  	bigtime_t timeout = 0;
  	bool invalidTime = false;
@@ -13100,10 +10010,10 @@ index 2ffffe1a27..a4cbbfc576 100644
  
  	uint32 flags = 0;
 diff --git a/src/system/libroot/posix/pthread/pthread_rwlock.cpp b/src/system/libroot/posix/pthread/pthread_rwlock.cpp
-index c7db457137..95bf67b1cb 100644
+index 1273eb2581..296db3c4f6 100644
 --- a/src/system/libroot/posix/pthread/pthread_rwlock.cpp
 +++ b/src/system/libroot/posix/pthread/pthread_rwlock.cpp
-@@ -357,7 +357,7 @@ pthread_rwlock_clockrdlock(pthread_rwlock_t* lock, clockid_t clock_id,
+@@ -362,7 +362,7 @@ pthread_rwlock_clockrdlock(pthread_rwlock_t* lock, clockid_t clock_id,
  {
  	bigtime_t timeout = 0;
  	bool invalidTime = false;
@@ -13112,7 +10022,7 @@ index c7db457137..95bf67b1cb 100644
  		invalidTime = true;
  
  	uint32 flags = 0;
-@@ -423,7 +423,7 @@ pthread_rwlock_clockwrlock(pthread_rwlock_t* lock, clockid_t clock_id,
+@@ -428,7 +428,7 @@ pthread_rwlock_clockwrlock(pthread_rwlock_t* lock, clockid_t clock_id,
  {
  	bigtime_t timeout = 0;
  	bool invalidTime = false;
@@ -13243,10 +10153,10 @@ index 74e835837d..06b1a7f241 100644
  
  	uint32 timeoutFlags = (flags & TIMER_ABSTIME) != 0
 diff --git a/src/system/runtime_loader/Jamfile b/src/system/runtime_loader/Jamfile
-index 4e814a9635..a61c38a1f5 100644
+index 19b66f6f2f..9342fcab9c 100644
 --- a/src/system/runtime_loader/Jamfile
 +++ b/src/system/runtime_loader/Jamfile
-@@ -38,6 +38,7 @@ for architectureObject in [ MultiArchSubDirSetup ] {
+@@ -53,6 +53,7 @@ for architectureObject in [ MultiArchSubDirSetup ] {
  			kernel_cpp.cpp
  			KMessage.cpp
  			find_directory.cpp
@@ -13254,15 +10164,15 @@ index 4e814a9635..a61c38a1f5 100644
  			:
  			<src!system!libroot!os!$(architecture)>mutex.o
  			<src!system!libroot!os!$(architecture)>recursive_lock.o
-@@ -53,7 +54,6 @@ for architectureObject in [ MultiArchSubDirSetup ] {
+@@ -68,7 +69,6 @@ for architectureObject in [ MultiArchSubDirSetup ] {
  			<src!system!libroot!posix!locale!$(architecture)>LocaleData.o
  
- 			<src!system!libroot!posix!musl!string!$(architecture)>memchr.o
--			<src!system!libroot!posix!musl!string!$(architecture)>memmove.o
+ 			$(memchrObject)
+-			$(memmoveObject)
  			<src!system!libroot!posix!musl!string!$(architecture)>stpcpy.o
  			<src!system!libroot!posix!musl!string!$(architecture)>strcat.o
  			<src!system!libroot!posix!musl!string!$(architecture)>strchr.o
-@@ -85,6 +85,8 @@ for architectureObject in [ MultiArchSubDirSetup ] {
+@@ -100,6 +100,8 @@ for architectureObject in [ MultiArchSubDirSetup ] {
  			= [ FDirName $(HAIKU_TOP) src system kernel messaging ] ;
  		SEARCH on [ FGristFiles find_directory.cpp ]
  			= [ FDirName $(HAIKU_TOP) src system libroot os ] ;

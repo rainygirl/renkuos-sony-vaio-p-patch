@@ -19,6 +19,12 @@ Apply in numeric order. Each diff is a plain `git diff` against the source tree 
 
 These patches also rely on a `BUSBInterface::SetAlternate()` fix: without it, `EndpointAt()` keeps returning alternate 0's endpoints and no isochronous data ever arrives. That fix is not included here because RenkuOS and Haiku master already carry it.
 
+## On RenkuOS `b2f4bd0324` and later (2026-12-22)
+
+RenkuOS fixed the same camera problems itself (atomozero `36d4e66bf2`, `937ba97d0d`, `84d0f05801`, `2815b7b17f`: frame index, YUY2, bounds, stream reading, unplug, and a deframer with a lock, drop-oldest, FID resync and broken-frame drop; `9bfe15f03a`: a dead default video input is forgotten and rescanned). So from `b2f4bd0324` on, `vaio-p-patches.diff` uses upstream's code and no longer carries `01`, `02` or `06`; they stay here, unchanged, for `b70572c9e5` and earlier. On `b2f4bd0324` neither `01` nor `06` applies, and `02` would apply but nothing uses it. CodyCam's "Video input" menu from `06` is not in the image built from `b2f4bd0324`.
+
+`04` was regenerated against `b2f4bd0324`, the only one of the four still in `vaio-p-patches.diff`: `git apply --check` passes on a clean checkout of it.
+
 ## Base and verification
 
 All four diffs are cut from the VAIO P patch set on [RenkuOS](https://github.com/RenkuOS/Source), a fork of Haiku, at `b70572c9e5` (2026-11-30), the revision the VAIO P image is built from. On a clean checkout of it, `git apply --check` passes for each on its own and `git apply` of all four in order succeeds. The files they produce are byte-identical to the same files with the full patch set applied, and compiled for 32-bit `x86_gcc2h` with only these four diffs applied, every object file of `usb_webcam.media_addon`, `CodyCam`, `libdevice.so`, `usb_raw` and `media_server` is byte-identical to the one in the build the VAIO P runs.

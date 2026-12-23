@@ -4,7 +4,7 @@
 
 This folder contains the scripts that apply the Sony VAIO P (VGN-P70H_G) boot/install/hardware patches to [RenkuOS](https://github.com/RenkuOS/Source), an operating system forked from [Haiku](https://www.haiku-os.org/), and build it into a **32-bit** ISO.
 
-The patches are applied to the latest RenkuOS/Source `main` commit at build time, not to Haiku's own source. The builder applies `vaio-p-patches.diff` to that checkout before building.
+The patches are applied to the latest RenkuOS/Source `main` commit at build time, not to Haiku's own source. The builder applies `vaio-p-patches.diff` to that checkout before building. The diff was last rebased and verified on `b2f4bd0324` (RenkuOS `main`, 2026-12-22); set `RENKU_REF=b2f4bd0324` to build exactly that.
 
 RenkuOS publishes x86_64 images, which the VAIO P cannot run: its Atom Z520 has no long mode. This project builds the latest source as an `x86_gcc2h` hybrid instead.
 

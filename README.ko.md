@@ -4,7 +4,7 @@ English version: [`README.md`](README.md).
 
 이 폴더는 Sony VAIO P (VGN-P70H_G)에서 ACPI를 켜고 Safe Mode 없이 정상 부팅/설치/동작하도록 만든 패치를, [Haiku](https://www.haiku-os.org/)에서 fork된 운영체제 [RenkuOS](https://github.com/RenkuOS/Source)에 적용해 **32비트** ISO로 빌드하는 스크립트를 담고 있습니다.
 
-패치는 Haiku 자체 소스가 아니라 빌드 시점의 RenkuOS/Source 최신 `main`에 적용됩니다. 빌더가 해당 트리에 `vaio-p-patches.diff`를 적용한 뒤 빌드합니다.
+패치는 Haiku 자체 소스가 아니라 빌드 시점의 RenkuOS/Source 최신 `main`에 적용됩니다. 빌더가 해당 트리에 `vaio-p-patches.diff`를 적용한 뒤 빌드합니다. diff는 마지막으로 `b2f4bd0324`(2026-12-22의 RenkuOS `main`)에 맞춰 다시 만들고 확인했습니다. 정확히 그 커밋으로 빌드하려면 `RENKU_REF=b2f4bd0324`를 지정하세요.
 
 RenkuOS는 x86_64 이미지를 배포하지만 VAIO P의 Atom Z520은 long mode가 없어 실행할 수 없습니다. 이 프로젝트는 최신 소스를 `x86_gcc2h` 하이브리드로 빌드합니다.
 

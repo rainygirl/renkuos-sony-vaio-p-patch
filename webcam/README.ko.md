@@ -19,6 +19,12 @@ English: [`README.md`](README.md) / Italiano: [`README.it.md`](README.it.md)
 
 이 패치들은 `BUSBInterface::SetAlternate()` 수정도 전제로 합니다. 이 수정이 없으면 `EndpointAt()`이 계속 alternate 0의 endpoint를 돌려줘 isochronous 데이터가 전혀 들어오지 않습니다. RenkuOS와 Haiku master에 이미 반영되어 있어 여기에는 넣지 않았습니다.
 
+## RenkuOS `b2f4bd0324` 이후 (2026-12-22)
+
+RenkuOS가 같은 카메라 문제를 직접 고쳤습니다(atomozero `36d4e66bf2`, `937ba97d0d`, `84d0f05801`, `2815b7b17f`: frame index, YUY2, bounds, 스트림 읽기, 분리, 그리고 lock, drop-oldest, FID 재동기화, 깨진 프레임 버리기가 들어간 deframer; `9bfe15f03a`: 죽은 기본 비디오 입력을 잊고 다시 찾음). 그래서 `b2f4bd0324`부터 `vaio-p-patches.diff`는 upstream 코드를 쓰고 `01`, `02`, `06`을 더 이상 담지 않습니다. 이 세 파일은 `b70572c9e5` 이전용으로 그대로 둡니다. `b2f4bd0324`에는 `01`과 `06`이 적용되지 않고, `02`는 적용은 되지만 쓰는 곳이 없습니다. `06`의 CodyCam "Video input" 메뉴는 `b2f4bd0324`로 만든 이미지에 없습니다.
+
+`04`는 네 개 중 `vaio-p-patches.diff`에 아직 남아 있는 유일한 것으로, `b2f4bd0324` 기준으로 다시 만들었습니다. 그 깨끗한 checkout에서 `git apply --check`가 통과합니다.
+
 ## 기준 커밋과 검증
 
 네 diff 모두 VAIO P 이미지를 빌드하는 Haiku fork인 [RenkuOS](https://github.com/RenkuOS/Source) `b70572c9e5`(2026-11-30) 기준 패치 묶음에서 잘라냈습니다. 그 리비전의 깨끗한 checkout에서 각 파일 단독 `git apply --check`가 통과하고, 네 개를 순서대로 `git apply`해도 성공합니다. 적용 결과 파일은 전체 패치 묶음을 적용했을 때의 같은 파일과 바이트 단위로 같고, 이 네 diff만 적용해 32비트 `x86_gcc2h`로 컴파일하면 `usb_webcam.media_addon`, `CodyCam`, `libdevice.so`, `usb_raw`, `media_server`의 오브젝트 파일이 모두 VAIO P에서 돌고 있는 빌드의 것과 바이트 단위로 같습니다.

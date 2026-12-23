@@ -19,6 +19,12 @@ Applicarli in ordine numerico. Ogni diff è un normale `git diff` rispetto alla 
 
 Queste patch presuppongono anche una correzione di `BUSBInterface::SetAlternate()`: senza di essa, `EndpointAt()` continua a restituire gli endpoint dell'alternate 0 e non arriva alcun dato isocrono. Non è inclusa qui perché RenkuOS e Haiku master la contengono già.
 
+## Su RenkuOS `b2f4bd0324` e successive (2026-12-22)
+
+RenkuOS ha corretto da sé gli stessi problemi della fotocamera (atomozero `36d4e66bf2`, `937ba97d0d`, `84d0f05801`, `2815b7b17f`: indice di frame, YUY2, limiti, lettura dello stream, scollegamento, e un deframer con lock, scarto del frame più vecchio, risincronizzazione sul FID e scarto dei frame rotti; `9bfe15f03a`: un ingresso video predefinito scomparso viene dimenticato e ricercato). Perciò da `b2f4bd0324` in poi `vaio-p-patches.diff` usa il codice di upstream e non contiene più `01`, `02` e `06`; restano qui, invariati, per `b70572c9e5` e precedenti. Su `b2f4bd0324` né `01` né `06` si applicano, e `02` si applicherebbe ma nulla lo usa. Il menu "Video input" di CodyCam di `06` non c'è nell'immagine compilata da `b2f4bd0324`.
+
+`04`, l'unico dei quattro ancora in `vaio-p-patches.diff`, è stato rigenerato su `b2f4bd0324`: `git apply --check` passa su un checkout pulito di quella revisione.
+
 ## Base e verifica
 
 Tutti e quattro i diff sono estratti dal set di patch per il VAIO P su [RenkuOS](https://github.com/RenkuOS/Source), un fork di Haiku, alla revisione `b70572c9e5` (2026-11-30), la revisione da cui si compila l'immagine per il VAIO P. Su un checkout pulito di quella revisione `git apply --check` passa per ciascuno singolarmente e `git apply` di tutti e quattro in ordine riesce. I file risultanti sono identici byte per byte agli stessi file con il set completo applicato, e compilando per `x86_gcc2h` a 32 bit con solo questi quattro diff applicati, ogni file oggetto di `usb_webcam.media_addon`, `CodyCam`, `libdevice.so`, `usb_raw` e `media_server` è identico byte per byte a quello della build in uso sul VAIO P.
