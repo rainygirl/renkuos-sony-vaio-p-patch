@@ -502,10 +502,10 @@ index 0000000000..5b5572699c
 +#endif	/* _BACKLIGHT_MODULE_H */
 diff --git a/headers/private/graphics/poulsbo/poulsbo.h b/headers/private/graphics/poulsbo/poulsbo.h
 new file mode 100644
-index 0000000000..c22853b72b
+index 0000000..527ad8e
 --- /dev/null
 +++ b/headers/private/graphics/poulsbo/poulsbo.h
-@@ -0,0 +1,159 @@
+@@ -0,0 +1,202 @@
 +/*
 + * Poulsbo (Intel SCH US15W, GMA500) graphics driver for Haiku - 공유 정의.
 + *
@@ -557,6 +557,15 @@ index 0000000000..c22853b72b
 +	uint32			stolen_size;
 +	uint32			sprite_offset;
 +	uint32			sprite_size;
++	/* 오버레이 창: GTT 끝의 32 MB 를 드라이버가 맡아, 시스템 RAM 페이지를
++	   묶어 오버레이 버퍼로 내준다. 디스플레이 엔진은 GTT 를 거쳐 그
++	   페이지를 읽고, CPU 는 버퍼마다의 영역으로 RAM 에 바로 쓴다. 이
++	   칩에서 CPU 의 애퍼처(BAR2) 접근은 GTT 를 따르지 않는다 - VAIO P 에서
++	   애퍼처로 쓴 값이 그 칸의 페이지에 닿지 않았다. 크기가 0 이면
++	   드라이버가 창을 열지 못한 것이고, 오버레이 훅은 스스로 비활성이
++	   된다. */
++	uint32			overlay_window_gtt;	/* 창 시작의 GTT 오프셋 */
++	uint32			overlay_window_size;
 +} poulsbo_shared_info;
 +
 +typedef struct {
@@ -564,8 +573,24 @@ index 0000000000..c22853b72b
 +	area_id	shared_info_area;
 +} poulsbo_private_data;
 +
++/* 오버레이 버퍼 한 덩어리. offset 은 창 안의 위치(= 창 GTT 오프셋에서
++   떨어진 거리), physical 은 첫 페이지의 물리 주소다 - 레지스터 이미지
++   페이지는 OVADD 에 물리 주소를 쓴다. area 는 그 페이지를 담은 영역으로,
++   clone 할 수 있다. 캐시를 거치는(write-back) 메모리이고 디스플레이
++   엔진은 캐시를 들여다보지 않으므로, 엔진에 보이기 전에 쓴 쪽이
++   clflush 로 내려야 한다. */
++typedef struct {
++	uint32	magic;
++	uint32	size;
++	uint32	offset;
++	uint32	physical;
++	area_id	area;
++} poulsbo_overlay_memory;
++
 +enum {
-+	POULSBO_GET_PRIVATE_DATA = B_DEVICE_OP_CODES_END + 1
++	POULSBO_GET_PRIVATE_DATA = B_DEVICE_OP_CODES_END + 1,
++	POULSBO_ALLOCATE_OVERLAY_MEMORY,
++	POULSBO_FREE_OVERLAY_MEMORY
 +};
 +
 +/* 디스플레이 레지스터 (파이프 B = 내장 LVDS 패널) */
@@ -581,20 +606,38 @@ index 0000000000..c22853b72b
 +#define PSB_CURBBASE		0x700c4
 +#define PSB_CURBPOS			0x700c8
 +
-+/* --- 스프라이트 평면 (평면 C) ------------------------------------------
++/* --- 오버레이 엔진 -----------------------------------------------------
 + *
-+ * 이 칩에는 오버레이 평면이 없다. Intel SCH US15W 데이터시트(문서 319537)
-+ * 9.3.1 은 평면을 Display / Cursor / VGA 셋만 열거하고, 105 쪽 어디에도
-+ * overlay 라는 말이 나오지 않는다. MMIO 0x30000 의 오버레이 레지스터 블록은
-+ * i915 에서 물려받은 잔재이고, 켜면 디스플레이 FIFO 가 굶어 화면이 죽는다.
++ * 데이터시트(문서 319537)에는 나오지 않지만 이 칩에는 오버레이가 있다.
++ * YUV 를 받아 하드웨어로 확대·축소한다. 레지스터 배치와 켜는 순서는
++ * Poulsback(https://github.com/ishad0w/poulsback, MIT)의 문서와
++ * poulsback_overlay_regs.c 를 따른다 - overlay_regs.c 가 그 이식이다.
 + *
-+ * 대신 데이터시트가 보장하는 것이 스프라이트 평면이다. 평면 C 는 1 차 평면과
-+ * 같은 레지스터 배치에 위치·크기·컬러키를 더 가지며, 파이프 B 에 붙일 수
-+ * 있다. 색 공간은 RGB 뿐이다 - 디스플레이 평면의 픽셀 포맷 필드에 YUV 값이
-+ * 없다. 확대·축소도 없다. 그래서 1:1 RGB 합성 전용이다.
++ *   OVADD   0x30000  레지스터 이미지 페이지의 물리 주소 | 1 을 쓰면 다음
++ *                    vblank 에 0x700 바이트를 적재한다
++ *   DOVSTA  0x30008  비트 31 이 서면 적재됐다
++ *   OGAMC5..0 0x30010..0x30024  이미지 밖의 감마 - 선형 값을 쓴다
++ *   픽셀 주소는 GTT 오프셋이다.
 + *
-+ * Z 순서 비트가 핵심이다. 0(= 디스플레이 A 위) 이어야 1 차 평면 위로 올라온다.
-+ * 1(= 오버레이 위) 로 두면 1 차 평면 아래에 깔려 보이지 않는다.
++ * 예전에 켤 때마다 화면이 죽은 것(FIFO 언더런)은 꺼진 이미지를 먼저 적재하지
++ * 않고 i9xx 식 형식 값으로 바로 켰기 때문으로 보인다. DSPARB 도 오버레이에
++ * 한두 캐시라인밖에 주지 않는 값이었다. EMGD 의 분할(0x1d9c)과 G_DEBUG
++ * 비트 11(SGX 의 메모리 우선순위를 디스플레이 아래로)을 켤 때 함께 쓴다.
++ */
++#define PSB_OVADD			0x30000
++#define PSB_DOVSTA			0x30008
++#define PSB_OVL_LOADED		0x80000000u
++#define PSB_OGAMC0			0x30024		/* OGAMC5..0 = 0x30010..0x30024 */
++#define PSB_DSPARB			0x70030
++#define PSB_DSPARB_EMGD		0x1d9c
++#define PSB_G_DEBUG			0x20fc
++#define PSB_G_DEBUG_DISPLAY_FIRST	(1u << 11)
++#define PSB_PIPEBSTAT		0x71024
++
++/* --- 스프라이트 평면 (평면 C) - 지금은 쓰지 않는다 -----------------------
++ *
++ * 오버레이를 찾기 전에 오버레이 훅을 이 평면으로 구현했었다. RGB 1:1 뿐이다.
++ * Z 순서 비트가 0(= 디스플레이 A 위) 이어야 1 차 평면 위로 올라온다.
 + */
 +#define PSB_DSPCCNTR		0x72180
 +#define PSB_DSPCLINOFF		0x72184
@@ -720,10 +763,10 @@ index 9b6a99e650..2cc6e6c10e 100644
  SubInclude HAIKU_TOP src add-ons accelerants s3 ;
 diff --git a/src/add-ons/accelerants/poulsbo/Jamfile b/src/add-ons/accelerants/poulsbo/Jamfile
 new file mode 100644
-index 0000000000..fb37d0fb55
+index 0000000..73e3107
 --- /dev/null
 +++ b/src/add-ons/accelerants/poulsbo/Jamfile
-@@ -0,0 +1,8 @@
+@@ -0,0 +1,9 @@
 +SubDir HAIKU_TOP src add-ons accelerants poulsbo ;
 +
 +UsePrivateHeaders graphics ;
@@ -731,13 +774,14 @@ index 0000000000..fb37d0fb55
 +
 +Addon poulsbo.accelerant :
 +	accelerant.c
++	overlay_regs.c
 +	;
 diff --git a/src/add-ons/accelerants/poulsbo/accelerant.c b/src/add-ons/accelerants/poulsbo/accelerant.c
 new file mode 100644
-index 0000000000..7b6f4ab130
+index 0000000..64a0f8d
 --- /dev/null
 +++ b/src/add-ons/accelerants/poulsbo/accelerant.c
-@@ -0,0 +1,863 @@
+@@ -0,0 +1,1195 @@
 +/*
 + * Poulsbo accelerant.
 + *
@@ -760,8 +804,10 @@ index 0000000000..7b6f4ab130
 +#include <stdlib.h>
 +#include <string.h>
 +#include <sys/ioctl.h>
++#include <syslog.h>
 +#include <unistd.h>
 +
++#include "overlay_regs.h"
 +#include <poulsbo.h>
 +
 +static int sDeviceFD = -1;
@@ -778,12 +824,6 @@ index 0000000000..7b6f4ab130
 +static uint16 sHotY = 0;
 +static bool sCursorVisible = false;
 +
-+/* 스프라이트 평면 상태. 버퍼는 하나만 내준다 - 스톨른에 남는 자리가
-+   3 MB 안팎이고, 이 기기에서 오버레이를 두 개 이상 쓸 일은 없다. */
-+static overlay_buffer sOverlayBuffer;
-+static bool sOverlayBufferUsed = false;
-+static bool sOverlayTokenUsed = false;
-+static bool sSpriteVisible = false;
 +
 +
 +static void
@@ -905,6 +945,9 @@ index 0000000000..7b6f4ab130
 +}
 +
 +
++static void overlay_shutdown(void);
++
++
 +static void
 +uninit_common(void)
 +{
@@ -937,8 +980,10 @@ index 0000000000..7b6f4ab130
 +poulsbo_uninit_accelerant(void)
 +{
 +	sCursorVisible = false;
-+	if (sRegisters != NULL)
++	if (sRegisters != NULL) {
 +		arm_cursor();
++		overlay_shutdown();
++	}
 +	uninit_common();
 +}
 +
@@ -1288,28 +1333,264 @@ index 0000000000..7b6f4ab130
 +
 +
 +
-+//	#pragma mark - 스프라이트 평면 (오버레이 훅)
++//	#pragma mark - 오버레이
 +
 +
-+/* 이 칩에는 오버레이 평면이 없다. 데이터시트(문서 319537) 9.3.1 이 평면을
-+   Display / Cursor / VGA 셋만 열거하고 overlay 라는 말은 105 쪽 어디에도
-+   없다. 대신 평면 C 를 스프라이트로 파이프 B 에 붙일 수 있다. RGB 전용이고
-+   확대·축소가 없으므로 1:1 로만 내준다. app_server 는 이 훅들을 실제로
-+   호출하므로(BitmapManager.cpp 의 AcquireOverlayChannel), 영상 창이 이
-+   경로를 타면 프레임마다 일어나던 CPU 합성이 사라진다. */
++/* 오버레이 엔진은 YUV 를 받아 확대·축소한다. 레지스터 이미지는
++   overlay_regs.c(Poulsback 의 것을 옮긴 것)가 만들고, 여기서는 Haiku 의
++   훅을 그 입력으로 옮기고, 켜는 순서를 지킨다:
++
++     1. 꺼져 있던 오버레이는 먼저 꺼진 이미지(OCMD 0, 파이프 비트만)를
++        적재하고 기다린다 - 픽셀을 가져오지 않는 주소 확인이다.
++     2. 선형 감마를 쓴다.
++     3. 프레임을 적재한다.
++
++   적재는 다음 vblank 에 일어난다. 이미지 페이지는 하나뿐이라 새로 쓰기 전에
++   앞의 적재가 끝났는지 본다. 끝난 뒤에는 기다리지 않는다 - app_server 의
++   스레드를 프레임마다 한 프레임씩 붙잡지 않으려는 것이다.
++
++   버퍼는 드라이버가 GTT 의 오버레이 창에 묶어 준 시스템 RAM 이다. 버퍼마다
++   드라이버의 영역을 B_CLONEABLE_AREA 로 clone 한다 - app_server 가 앱에
++   넘겨줄 때(Overlay::_UpdateClientData) 그 영역을 다시 clone 하기 때문이다.
++   그 메모리는 캐시를 거치고 디스플레이 엔진은 캐시를 보지 않으므로, 적재
++   전에 보일 버퍼와 레지스터 이미지를 clflush 로 RAM 에 내린다. 앱이 쓴
++   줄도 같은 물리 주소라 함께 내려간다. */
++
++#define OVERLAY_MAX_BUFFERS		8
++#define OVERLAY_LOAD_TIMEOUT	100000		/* 24 Hz 의 두 프레임 */
++
++typedef struct {
++	overlay_buffer	buffer;
++	uint32			offset;		/* 창 안의 위치 */
++	uint32			size;
++	area_id			clone;
++	bool			used;
++} poulsbo_overlay;
++
++static poulsbo_overlay sOverlays[OVERLAY_MAX_BUFFERS];
++static area_id sImageClone = -1;
++static uint8* sImage = NULL;
++static uint32 sImageOffset = 0;		/* 레지스터 이미지 페이지, 창 안 */
++static uint32 sImagePhysical = 0;
++static bool sImageAllocated = false;
++static struct poulsback_overlay_image sShadow;
++static uint32 sTables[5];			/* 계수표를 만든 원본·창 크기와 형식 */
++static bool sOverlayTokenUsed = false;
++static bool sOverlayOn = false;
++static bool sOverlayBuffer1 = false;
++static bool sOverlayHeld = false;	/* 적재가 끝내 오지 않았다 */
++static bool sOverlayPending = false;	/* 적재를 기다리는 쓰기가 있다 */
++static bool sFifoSet = false;
++
++
++static void
++free_overlay_memory(uint32 offset)
++{
++	poulsbo_overlay_memory memory;
++
++	memory.magic = POULSBO_PRIVATE_MAGIC;
++	memory.size = 0;
++	memory.offset = offset;
++	memory.physical = 0;
++	ioctl(sDeviceFD, POULSBO_FREE_OVERLAY_MEMORY, &memory, sizeof(memory));
++}
++
++
++/* 드라이버에서 페이지를 받아 이 팀에 clone 한다. */
++static bool
++overlay_memory(uint32 size, uint32* _offset, uint32* _physical,
++	area_id* _clone, uint8** _address)
++{
++	poulsbo_overlay_memory memory;
++
++	memory.magic = POULSBO_PRIVATE_MAGIC;
++	memory.size = size;
++	memory.offset = 0;
++	memory.physical = 0;
++	memory.area = -1;
++	if (ioctl(sDeviceFD, POULSBO_ALLOCATE_OVERLAY_MEMORY, &memory,
++			sizeof(memory)) != 0)
++		return false;
++	*_clone = clone_area("poulsbo overlay buffer", (void**)_address,
++		B_ANY_ADDRESS, B_READ_AREA | B_WRITE_AREA | B_CLONEABLE_AREA,
++		memory.area);
++	if (*_clone < B_OK) {
++		free_overlay_memory(memory.offset);
++		return false;
++	}
++	*_offset = memory.offset;
++	if (_physical != NULL)
++		*_physical = memory.physical;
++	return true;
++}
++
++
++/* 레지스터 이미지 페이지를 하나 잡는다. 오버레이가 처음 요청될 때 한
++   번만 한다. */
++static bool
++overlay_ready(void)
++{
++	if (sShared->overlay_window_size == 0 || sOverlayHeld)
++		return false;
++	if (!sImageAllocated) {
++		if (!overlay_memory(B_PAGE_SIZE, &sImageOffset, &sImagePhysical,
++				&sImageClone, &sImage))
++			return false;
++		sImageAllocated = true;
++	}
++	return true;
++}
++
++
++/* [address, address + size) 의 캐시 줄을 RAM 에 내린다. Atom 의 캐시
++   줄은 64 바이트다. mfence 로 앞뒤의 쓰기와 순서를 맞춘다. */
++static void
++flush_cache(const uint8* address, uint32 size)
++{
++	const uint8* line = (const uint8*)((addr_t)address & ~(addr_t)63);
++	const uint8* end = address + size;
++
++	__asm__ __volatile__("mfence" ::: "memory");
++	for (; line < end; line += 64)
++		__asm__ __volatile__("clflush %0" :: "m"(*line));
++	__asm__ __volatile__("mfence" ::: "memory");
++}
++
++
++static bool
++overlay_wait_loaded(void)
++{
++	bigtime_t end;
++	int attempt;
++
++	if (!sOverlayPending)
++		return true;
++	for (attempt = 0; attempt < 2; attempt++) {
++		end = system_time() + OVERLAY_LOAD_TIMEOUT;
++		while (system_time() < end) {
++			if ((read32(PSB_DOVSTA) & PSB_OVL_LOADED) != 0) {
++				sOverlayPending = false;
++				return true;
++			}
++			snooze(500);
++		}
++		/* 한 번은 다시 써 본다 */
++		syslog(LOG_WARNING, "poulsbo: overlay load missed (DOVSTA %08lx, "
++			"PIPEBSTAT %08lx)\n", (unsigned long)read32(PSB_DOVSTA),
++			(unsigned long)read32(PSB_PIPEBSTAT));
++		write32(PSB_OVADD, sImagePhysical | 1);
++		(void)read32(PSB_OVADD);
++	}
++	/* 엔진의 상태를 알 수 없다. 이 부팅 동안은 오버레이를 더 쓰지 않는다 -
++	   app_server 는 오버레이 없이 그린다. */
++	sOverlayHeld = true;
++	sOverlayPending = false;
++	syslog(LOG_ERR, "poulsbo: overlay held, it no longer loads\n");
++	return false;
++}
++
++
++/* 그림자 이미지를 페이지에 쓰고 적재를 건다. 앞의 적재는 끝나 있어야 한다. */
++static void
++overlay_load(void)
++{
++	memcpy(sImage, &sShadow, sizeof(sShadow));
++	flush_cache(sImage, sizeof(sShadow));
++	write32(PSB_OVADD, sImagePhysical | 1);
++	(void)read32(PSB_OVADD);
++	sOverlayPending = true;
++}
++
++
++static void
++overlay_gamma(void)
++{
++	static const uint32 kGamma[] = { 0x080808, 0x101010, 0x202020, 0x404040,
++		0x808080, 0xc0c0c0 };
++	uint32 i;
++
++	for (i = 0; i < sizeof(kGamma) / sizeof(kGamma[0]); i++)
++		write32(PSB_OGAMC0 - 4 * i, kGamma[i]);
++}
++
++
++/* 디스플레이 FIFO 를 EMGD 의 분할로 나누고 SGX 의 메모리 우선순위를
++   디스플레이 아래로 내린다. gma500 의 분할은 오버레이에 한두 캐시라인만
++   남겨, 메모리가 바쁠 때 확대한 영상이 언더런을 냈다(Poulsback, HW-OVL-007).
++   처음 켤 때 한 번 쓰고 그대로 둔다. */
++static void
++overlay_fifo(void)
++{
++	if (sFifoSet)
++		return;
++	syslog(LOG_INFO, "poulsbo: overlay FIFO split, DSPARB %08lx -> %08x, "
++		"G_DEBUG %08lx\n", (unsigned long)read32(PSB_DSPARB), PSB_DSPARB_EMGD,
++		(unsigned long)read32(PSB_G_DEBUG));
++	write32(PSB_DSPARB, PSB_DSPARB_EMGD);
++	write32(PSB_G_DEBUG, read32(PSB_G_DEBUG) | PSB_G_DEBUG_DISPLAY_FIRST);
++	(void)read32(PSB_G_DEBUG);
++	sFifoSet = true;
++}
++
++
++static void
++overlay_off(void)
++{
++	if (!sOverlayOn || sOverlayHeld)
++		return;
++	if (!overlay_wait_loaded())
++		return;
++	poulsback_overlay_word(&sShadow, POULSBACK_OVL_OCMD) = 0;
++	overlay_load();
++	overlay_wait_loaded();
++	sOverlayOn = false;
++	sOverlayBuffer1 = false;
++}
++
++
++/* accelerant 를 내릴 때: 엔진이 풀릴 페이지를 읽지 않게 끄고, 잡은 메모리를
++   돌려준다. 드라이버도 장치가 닫힐 때 남은 것을 풀지만, 끄는 것은 여기서만
++   할 수 있다. */
++static void
++overlay_shutdown(void)
++{
++	int i;
++
++	overlay_off();
++	for (i = 0; i < OVERLAY_MAX_BUFFERS; i++) {
++		if (sOverlays[i].used) {
++			delete_area(sOverlays[i].clone);
++			free_overlay_memory(sOverlays[i].offset);
++			sOverlays[i].used = false;
++		}
++	}
++	if (sImageAllocated) {
++		delete_area(sImageClone);
++		/* 적재가 끝나지 않은 엔진이 읽을 수 있는 페이지는 돌려주지
++		   않는다 - 장치가 닫힐 때 드라이버가 푼다 */
++		if (!sOverlayHeld)
++			free_overlay_memory(sImageOffset);
++	}
++	sImageAllocated = false;
++	sImageClone = -1;
++	sImage = NULL;
++}
++
 +
 +static uint32
 +poulsbo_overlay_count(const display_mode* mode)
 +{
-+	return sShared->sprite_size > 0 ? 1 : 0;
++	return sShared->overlay_window_size > 0 ? 1 : 0;
 +}
 +
 +
 +static const uint32*
 +poulsbo_overlay_supported_spaces(const display_mode* mode)
 +{
-+	/* 디스플레이 평면의 픽셀 포맷 필드에는 YUV 값이 없다. RGB 뿐이다. */
-+	static const uint32 kSpaces[] = { B_RGB16, B_RGB32, 0 };
++	/* B_YCbCr422 은 Y0 Cb Y1 Cr 순서 - 엔진의 YUYV(OCMD 0x2000)다.
++	   B_RGB32 는 B G R X 바이트로, 엔진이 변환기를 건너뛰고 보여 준다
++	   (너비 960 까지). */
++	static const uint32 kSpaces[] = { B_YCbCr422, B_RGB32, 0 };
 +	return kSpaces;
 +}
 +
@@ -1317,60 +1598,97 @@ index 0000000000..7b6f4ab130
 +static uint32
 +poulsbo_overlay_supported_features(uint32 colorSpace)
 +{
-+	return B_OVERLAY_COLOR_KEY;
++	return B_OVERLAY_COLOR_KEY | B_OVERLAY_HORIZONTAL_FILTERING
++		| B_OVERLAY_VERTICAL_FILTERING;
 +}
 +
 +
 +static const overlay_buffer*
 +poulsbo_allocate_overlay_buffer(color_space space, uint16 width, uint16 height)
 +{
-+	uint32 bytesPerPixel;
-+	uint32 bytesPerRow;
-+
-+	if (sOverlayBufferUsed)
-+		return NULL;
++	uint32 bytesPerPixel, bytesPerRow, size, offset;
++	area_id clone;
++	uint8* address;
++	int i;
 +
 +	switch (space) {
-+		case B_RGB16:
++		case B_YCbCr422:
 +			bytesPerPixel = 2;
++			if (width > POULSBACK_OVL_SRC_MAX_W
++				|| height > POULSBACK_OVL_SRC_MAX_H)
++				return NULL;
 +			break;
 +		case B_RGB32:
 +			bytesPerPixel = 4;
++			if (width > POULSBACK_OVL_SRC_MAX_W_RGB
++				|| height > POULSBACK_OVL_SRC_MAX_H_RGB)
++				return NULL;
 +			break;
 +		default:
 +			return NULL;
 +	}
-+
-+	/* 스트라이드는 64 바이트에 맞춘다 - 디스플레이 평면이 캐시라인
-+	   단위로 읽는다. */
-+	bytesPerRow = ((uint32)width * bytesPerPixel + 63) & ~63;
-+	if (bytesPerRow * height > sShared->sprite_size)
++	if (width < 4 || height < 4 || !overlay_ready())
 +		return NULL;
 +
-+	sOverlayBuffer.space = space;
-+	sOverlayBuffer.width = width;
-+	sOverlayBuffer.height = height;
-+	sOverlayBuffer.bytes_per_row = bytesPerRow;
-+	sOverlayBuffer.buffer = sFramebuffer + sShared->sprite_offset;
-+	sOverlayBuffer.buffer_dma = (void*)(sShared->framebuffer_physical
-+		+ sShared->sprite_offset);
-+	sOverlayBufferUsed = true;
-+	return &sOverlayBuffer;
++	for (i = 0; i < OVERLAY_MAX_BUFFERS; i++) {
++		if (!sOverlays[i].used)
++			break;
++	}
++	if (i == OVERLAY_MAX_BUFFERS)
++		return NULL;
++
++	/* 엔진은 64 바이트 단위로 줄을 읽고, 피치는 64 의 배수여야 한다 */
++	bytesPerRow = ((uint32)width * bytesPerPixel + 63) & ~63u;
++	size = bytesPerRow * height;
++	if (!overlay_memory(size, &offset, NULL, &clone, &address))
++		return NULL;
++
++	memset(&sOverlays[i], 0, sizeof(sOverlays[i]));
++	sOverlays[i].buffer.space = space;
++	sOverlays[i].buffer.width = width;
++	sOverlays[i].buffer.height = height;
++	sOverlays[i].buffer.bytes_per_row = bytesPerRow;
++	sOverlays[i].buffer.buffer = address;
++	sOverlays[i].buffer.buffer_dma
++		= (void*)(addr_t)(sShared->overlay_window_gtt + offset);
++	sOverlays[i].offset = offset;
++	sOverlays[i].size = size;
++	sOverlays[i].clone = clone;
++	sOverlays[i].used = true;
++	return &sOverlays[i].buffer;
++}
++
++
++static poulsbo_overlay*
++find_overlay(const overlay_buffer* buffer)
++{
++	int i;
++	for (i = 0; i < OVERLAY_MAX_BUFFERS; i++) {
++		if (sOverlays[i].used && &sOverlays[i].buffer == buffer)
++			return &sOverlays[i];
++	}
++	return NULL;
 +}
 +
 +
 +static status_t
 +poulsbo_release_overlay_buffer(const overlay_buffer* buffer)
 +{
-+	if (buffer != &sOverlayBuffer)
++	poulsbo_overlay* overlay = find_overlay(buffer);
++	uint32 base;
++
++	if (overlay == NULL)
 +		return B_BAD_VALUE;
-+	if (sSpriteVisible) {
-+		write32(PSB_DSPCCNTR, 0);
-+		write32(PSB_DSPCLINOFF, 0);
-+		(void)read32(PSB_DSPCLINOFF);
-+		sSpriteVisible = false;
++	/* 지금 보이는 버퍼라면 먼저 끈다 - 풀린 페이지를 엔진이 읽게 둘 수 없다 */
++	base = sShared->overlay_window_gtt + overlay->offset;
++	if (sOverlayOn) {
++		uint32 shown = poulsback_overlay_word(&sShadow, POULSBACK_OVL_OBUF_0Y);
++		if (shown >= base && shown < base + overlay->size)
++			overlay_off();
 +	}
-+	sOverlayBufferUsed = false;
++	delete_area(overlay->clone);
++	free_overlay_memory(overlay->offset);
++	overlay->used = false;
 +	return B_OK;
 +}
 +
@@ -1379,33 +1697,34 @@ index 0000000000..7b6f4ab130
 +poulsbo_get_overlay_constraints(const display_mode* mode,
 +	const overlay_buffer* buffer, overlay_constraints* constraints)
 +{
-+	if (constraints == NULL)
++	if (constraints == NULL || buffer == NULL)
 +		return B_BAD_VALUE;
 +	memset(constraints, 0, sizeof(overlay_constraints));
 +
-+	constraints->view.h_alignment = 0;
++	/* 원본의 시작과 너비는 짝수여야 한다 (4:2:2 의 화소 쌍) */
++	constraints->view.h_alignment = 1;
 +	constraints->view.v_alignment = 0;
-+	constraints->view.width_alignment = 7;
++	constraints->view.width_alignment = 1;
 +	constraints->view.height_alignment = 0;
 +	constraints->view.width.min = 4;
 +	constraints->view.height.min = 4;
-+	constraints->view.width.max = mode->virtual_width;
-+	constraints->view.height.max = mode->virtual_height;
++	constraints->view.width.max = buffer->width;
++	constraints->view.height.max = buffer->height;
 +
 +	constraints->window.h_alignment = 0;
 +	constraints->window.v_alignment = 0;
 +	constraints->window.width_alignment = 0;
 +	constraints->window.height_alignment = 0;
-+	constraints->window.width.min = 4;
-+	constraints->window.height.min = 4;
++	constraints->window.width.min = 2;
++	constraints->window.height.min = 2;
 +	constraints->window.width.max = mode->virtual_width;
 +	constraints->window.height.max = mode->virtual_height;
 +
-+	/* 확대·축소가 없다. 스프라이트 평면은 원본을 1:1 로만 내보낸다. */
-+	constraints->h_scale.min = 1.0f;
-+	constraints->h_scale.max = 1.0f;
-+	constraints->v_scale.min = 1.0f;
-+	constraints->v_scale.max = 1.0f;
++	/* 확대는 얼마든지, 축소는 4 배 미만 */
++	constraints->h_scale.min = 0.26f;
++	constraints->h_scale.max = 16.0f;
++	constraints->v_scale.min = 0.26f;
++	constraints->v_scale.max = 16.0f;
 +	return B_OK;
 +}
 +
@@ -1413,7 +1732,7 @@ index 0000000000..7b6f4ab130
 +static overlay_token
 +poulsbo_allocate_overlay(void)
 +{
-+	if (sOverlayTokenUsed)
++	if (sOverlayTokenUsed || !overlay_ready())
 +		return NULL;
 +	sOverlayTokenUsed = true;
 +	return (overlay_token)&sOverlayTokenUsed;
@@ -1425,12 +1744,7 @@ index 0000000000..7b6f4ab130
 +{
 +	if (token != (overlay_token)&sOverlayTokenUsed)
 +		return B_BAD_VALUE;
-+	if (sSpriteVisible) {
-+		write32(PSB_DSPCCNTR, 0);
-+		write32(PSB_DSPCLINOFF, 0);
-+		(void)read32(PSB_DSPCLINOFF);
-+		sSpriteVisible = false;
-+	}
++	overlay_off();
 +	sOverlayTokenUsed = false;
 +	return B_OK;
 +}
@@ -1440,74 +1754,136 @@ index 0000000000..7b6f4ab130
 +poulsbo_configure_overlay(overlay_token token, const overlay_buffer* buffer,
 +	const overlay_window* window, const overlay_view* view)
 +{
-+	uint32 control;
-+	uint32 offset;
++	struct poulsback_overlay_source source;
++	struct poulsback_overlay_dest dest;
++	poulsbo_overlay* overlay;
 +	int32 left, top, right, bottom;
++	int32 srcLeft, srcTop, srcRight, srcBottom;
++	uint32 modeWidth = sShared->current_mode.virtual_width;
++	uint32 modeHeight = sShared->current_mode.virtual_height;
++	uint32 tables[5];
++	uint32 keyRGB, keyIgnore;
++	bool keyOn;
 +
-+	if (token != (overlay_token)&sOverlayTokenUsed
-+		|| buffer != &sOverlayBuffer)
++	if (token != (overlay_token)&sOverlayTokenUsed)
 +		return B_BAD_VALUE;
++	if (sOverlayHeld)
++		return B_ERROR;
 +
-+	if (window == NULL || view == NULL) {
-+		/* 끄라는 뜻이다. */
-+		if (sSpriteVisible) {
-+			write32(PSB_DSPCCNTR, 0);
-+			write32(PSB_DSPCLINOFF, 0);
-+			(void)read32(PSB_DSPCLINOFF);
-+			sSpriteVisible = false;
-+		}
++	if (buffer == NULL || window == NULL || view == NULL) {
++		overlay_off();
 +		return B_OK;
 +	}
++	overlay = find_overlay(buffer);
++	if (overlay == NULL || view->width == 0 || view->height == 0
++		|| window->width == 0 || window->height == 0)
++		return B_BAD_VALUE;
 +
-+	/* 화면 밖으로 나가는 부분은 잘라 낸다. 스프라이트에는 확대·축소가
-+	   없으므로 원본 시작점도 같은 만큼 민다. */
++	/* 창을 화면 안으로 자르고, 잘린 만큼 원본도 같은 비율로 자른다 */
 +	left = window->h_start;
 +	top = window->v_start;
 +	right = left + window->width;
 +	bottom = top + window->height;
-+	if (right > (int32)sShared->current_mode.virtual_width)
-+		right = sShared->current_mode.virtual_width;
-+	if (bottom > (int32)sShared->current_mode.virtual_height)
-+		bottom = sShared->current_mode.virtual_height;
-+
-+	offset = (uint32)view->v_start * buffer->bytes_per_row;
-+	if (left < 0) {
-+		offset += (uint32)(-left) * (buffer->bytes_per_row / buffer->width);
-+		left = 0;
-+	}
-+	if (top < 0) {
-+		offset += (uint32)(-top) * buffer->bytes_per_row;
-+		top = 0;
-+	}
-+	offset += (uint32)view->h_start
-+		* (buffer->space == B_RGB16 ? 2 : 4);
-+
-+	if (left >= right || top >= bottom) {
-+		if (sSpriteVisible) {
-+			write32(PSB_DSPCCNTR, 0);
-+			write32(PSB_DSPCLINOFF, 0);
-+			(void)read32(PSB_DSPCLINOFF);
-+			sSpriteVisible = false;
-+		}
++	if (left < 0) left = 0;
++	if (top < 0) top = 0;
++	if (right > (int32)modeWidth) right = modeWidth;
++	if (bottom > (int32)modeHeight) bottom = modeHeight;
++	/* 엔진은 짝수 시작과 크기만 받는다 */
++	left = (left + 1) & ~1;
++	top = (top + 1) & ~1;
++	right &= ~1;
++	bottom &= ~1;
++	if (right - left < 2 || bottom - top < 2) {
++		overlay_off();
 +		return B_OK;
 +	}
 +
-+	control = PSB_PLANE_ENABLE | PSB_PLANE_SEL_PIPE_B
-+		| PSB_SPRITE_ABOVE_DISPLAY;
-+	control |= buffer->space == B_RGB16
-+		? PSB_PLANE_FORMAT_RGB16 : PSB_PLANE_FORMAT_RGB32;
++	srcLeft = view->h_start + (int32)(((int64)(left - window->h_start)
++		* view->width) / window->width);
++	srcRight = view->h_start + (int32)(((int64)(right - window->h_start)
++		* view->width) / window->width);
++	srcTop = view->v_start + (int32)(((int64)(top - window->v_start)
++		* view->height) / window->height);
++	srcBottom = view->v_start + (int32)(((int64)(bottom - window->v_start)
++		* view->height) / window->height);
++	if (srcRight > buffer->width) srcRight = buffer->width;
++	if (srcBottom > buffer->height) srcBottom = buffer->height;
++	srcLeft &= ~1;
++	srcRight &= ~1;
 +
-+	write32(PSB_DSPCSTRIDE, buffer->bytes_per_row);
-+	write32(PSB_DSPCPOS, ((uint32)top << 16) | (uint32)left);
-+	write32(PSB_DSPCSIZE, ((uint32)(bottom - top - 1) << 16)
-+		| (uint32)(right - left - 1));
-+	write32(PSB_DSPCTILEOFF, 0);
-+	write32(PSB_DSPCCNTR, control);
-+	/* 평면 레지스터는 주소 레지스터를 써야 반영된다. 이 세대는 SURF 가
-+	   아니라 LINOFF 가 주소다 - SURF 에 쓴 값은 되읽히지 않는다. */
-+	write32(PSB_DSPCLINOFF, sShared->sprite_offset + offset);
-+	(void)read32(PSB_DSPCLINOFF);
-+	sSpriteVisible = true;
++	memset(&source, 0, sizeof(source));
++	source.format = buffer->space == B_RGB32
++		? POULSBACK_OVERLAY_XRGB8888 : POULSBACK_OVERLAY_YUYV;
++	source.base[0] = sShared->overlay_window_gtt + overlay->offset;
++	source.pitch[0] = buffer->bytes_per_row;
++	source.pitch[1] = buffer->bytes_per_row;
++	source.x = srcLeft < 0 ? 0 : srcLeft;
++	source.y = srcTop < 0 ? 0 : srcTop;
++	source.width = srcRight > (int32)source.x ? srcRight - source.x : 0;
++	source.height = srcBottom > (int32)source.y ? srcBottom - source.y : 0;
++	source.bt709 = false;
++
++	dest.x = left;
++	dest.y = top;
++	dest.width = right - left;
++	dest.height = bottom - top;
++	dest.pipe = 1;		/* 패널은 파이프 B 에 있다 */
++
++	if (poulsback_overlay_check(&source, &dest, modeWidth, modeHeight,
++			sShared->current_mode.timing.pixel_clock)
++			!= POULSBACK_OVERLAY_OK) {
++		/* 엔진이 받지 않는 크기다. 보이던 것은 끈다 - app_server 는
++		   오류를 받으면 그 영역을 직접 그린다. */
++		overlay_off();
++		return B_BAD_VALUE;
++	}
++
++	/* 컬러 키: 1 차 평면의 화소가 키와 같은 곳에만 오버레이가 보인다.
++	   Haiku 의 마스크는 비교할 비트, 엔진의 마스크는 무시할 비트다. */
++	keyOn = (window->flags & B_OVERLAY_COLOR_KEY) != 0;
++	keyRGB = ((uint32)window->red.value << 16)
++		| ((uint32)window->green.value << 8) | window->blue.value;
++	keyIgnore = ~(((uint32)window->red.mask << 16)
++		| ((uint32)window->green.mask << 8) | window->blue.mask) & 0xffffff;
++
++	if (!overlay_wait_loaded())
++		return B_ERROR;
++
++	if (!sOverlayOn) {
++		overlay_fifo();
++		poulsback_overlay_build_off(&sShadow, POULSBACK_OVERLAY_POULSBO, 1);
++		memset(sTables, 0, sizeof(sTables));
++		overlay_load();
++		if (!overlay_wait_loaded())
++			return B_ERROR;
++		overlay_gamma();
++	}
++
++	poulsback_overlay_build(&sShadow, POULSBACK_OVERLAY_POULSBO, &source,
++		&dest, keyOn, keyRGB, sOverlayBuffer1);
++	if (keyOn) {
++		poulsback_overlay_word(&sShadow, POULSBACK_OVL_DCLRKM)
++			= 0x80000000u | keyIgnore;
++	}
++	tables[0] = source.width;
++	tables[1] = source.height;
++	tables[2] = dest.width;
++	tables[3] = dest.height;
++	tables[4] = source.format;
++	if (memcmp(tables, sTables, sizeof(tables)) != 0) {
++		if (!poulsback_overlay_build_coefficients(&sShadow,
++				POULSBACK_OVERLAY_POULSBO, &source, &dest)) {
++			overlay_off();
++			return B_ERROR;
++		}
++		memcpy(sTables, tables, sizeof(tables));
++	}
++	/* 앱이 쓴 프레임을 RAM 에 내린다. 보일 줄만 내리면 되지만, 버퍼 전체가
++	   720p 에서도 2 MB 남짓이라 단순하게 통째로 내린다. */
++	flush_cache((const uint8*)buffer->buffer, overlay->size);
++	overlay_load();
++	sOverlayBuffer1 = !sOverlayBuffer1;
++	sOverlayOn = true;
 +	return B_OK;
 +}
 +
@@ -1601,6 +1977,736 @@ index 0000000000..7b6f4ab130
 +	}
 +	return NULL;
 +}
+diff --git a/src/add-ons/accelerants/poulsbo/overlay_regs.c b/src/add-ons/accelerants/poulsbo/overlay_regs.c
+new file mode 100644
+index 0000000..d4199e8
+--- /dev/null
++++ b/src/add-ons/accelerants/poulsbo/overlay_regs.c
+@@ -0,0 +1,524 @@
++/*
++ * Taken from Poulsback (https://github.com/ishad0w/poulsback, commit 4010990,
++ * kernel/display/poulsback_overlay_regs.{c,h}): the GMA500 overlay's register
++ * image. Changed for this driver only where gcc 2.95 (Haiku's x86_gcc2) needs
++ * it -- no designated initializers or compound literals, declarations at the
++ * top of blocks -- and the Linux kernel branches are gone. The words it builds
++ * are unchanged; tools/overlay_regs_test.c checks them against Poulsback's own
++ * golden values.
++ *
++ * Copyright (c) 2026 ishad0w and the poulsback contributors
++ *
++ * Permission is hereby granted, free of charge, to any person obtaining a copy
++ * of this software and associated documentation files (the "Software"), to deal
++ * in the Software without restriction, including without limitation the rights
++ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++ * copies of the Software, and to permit persons to whom the Software is
++ * furnished to do so, subject to the following conditions:
++ *
++ * The above copyright notice and this permission notice shall be included in
++ * all copies or substantial portions of the Software.
++ *
++ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++ * SOFTWARE.
++ */
++
++#include "overlay_regs.h"
++
++#include <string.h>
++
++#define OVL_DIV(n, d) ((n) / (d))
++#define OVL_UDIV(n, d) ((n) / (d))
++
++/* OCMD source formats (HW-OVL-002). */
++#define OCMD_YUV422 0x2000u
++#define OCMD_UYVY 0x8000u
++#define OCMD_NV12 0x2c00u
++#define OCMD_YUV420 0x3000u
++#define OCMD_RGB8888 0x400u /* HW-OVL-006 */
++#define OCONFIG_THREE_LINES 0x1u
++#define OCONFIG_CSC_BYPASS 0x10u
++/* The converter's BT.709 matrix (HW-OVL-005). */
++#define OCONFIG_CSC_BT709 0x20u
++/* Unity contrast and saturation, no offset. */
++#define OCLRC0_RGB 0x01000000u
++#define OCLRC1_RGB 0x80u
++/* Oak Trail's 8-bit colour output and IEP bypass. */
++#define OCONFIG_OAKTRAIL ((1u << 3) | (1u << 27))
++/* Bit 31 enables the compare, set low bits are ignored. */
++#define DCLRKM_ENABLE 0x80000000u
++#define DCLRKM_ANY 0x00ffffffu
++
++static void put(struct poulsback_overlay_image *image, u32 offset, u32 value)
++{
++	image->word[offset / 4] = value;
++}
++
++static bool packed(enum poulsback_overlay_format format)
++{
++	return format == POULSBACK_OVERLAY_YUYV || format == POULSBACK_OVERLAY_UYVY;
++}
++
++static bool single(enum poulsback_overlay_format format)
++{
++	return packed(format) || poulsback_overlay_rgb(format);
++}
++
++static u32 bytes_per_pixel(enum poulsback_overlay_format format)
++{
++	return poulsback_overlay_rgb(format) ? 4 : packed(format) ? 2 : 1;
++}
++
++/* 4:2:2 halves the width, 4:2:0 both axes; RGB neither (EMGD runs the chroma
++ * path at the luma's size). */
++static u32 chroma_shift_x(enum poulsback_overlay_format format)
++{
++	return poulsback_overlay_rgb(format) ? 0 : 1;
++}
++
++static u32 chroma_shift_y(enum poulsback_overlay_format format)
++{
++	return single(format) ? 0 : 1;
++}
++
++static u32 ocmd_format(enum poulsback_overlay_format format)
++{
++	switch (format) {
++		case POULSBACK_OVERLAY_NV12:
++			return OCMD_NV12;
++		case POULSBACK_OVERLAY_YUYV:
++			return OCMD_YUV422;
++		case POULSBACK_OVERLAY_UYVY:
++			return OCMD_YUV422 | OCMD_UYVY;
++		case POULSBACK_OVERLAY_YUV420:
++		case POULSBACK_OVERLAY_YVU420:
++			return OCMD_YUV420;
++		case POULSBACK_OVERLAY_XRGB8888:
++			return OCMD_RGB8888;
++	}
++	return 0;
++}
++
++/* Poulsbo: three line buffers up to 1024 planar, 1280 packed or 640 RGB pixels
++ * wide and 1080 lines, else two up to 1920x1088 (960x1080 RGB; EMGD's table).
++ * Oak Trail: always two. */
++static bool three_lines(enum poulsback_overlay_chip chip,
++	const struct poulsback_overlay_source *s)
++{
++	u32 max = packed(s->format) ? 1280u : 1024u; /* HW-OVL-002 */
++
++	if (poulsback_overlay_rgb(s->format))
++		max = 640u; /* HW-OVL-006 */
++	return chip == POULSBACK_OVERLAY_POULSBO && s->height <= 1080
++		&& s->width <= max;
++}
++
++enum poulsback_overlay_refusal poulsback_overlay_check(
++	const struct poulsback_overlay_source *s,
++	const struct poulsback_overlay_dest *d, u32 mode_width, u32 mode_height,
++	u32 clock_khz)
++{
++	u32 i, planes = s->format == POULSBACK_OVERLAY_NV12 ? 2
++		: single(s->format) ? 1 : 3;
++	bool rgb = poulsback_overlay_rgb(s->format);
++
++	if (clock_khz >= 340000)
++		return POULSBACK_OVERLAY_CLOCK;
++	if (s->width < 4 || s->height < 4
++		|| s->width > (rgb ? POULSBACK_OVL_SRC_MAX_W_RGB : POULSBACK_OVL_SRC_MAX_W)
++		|| s->height > (rgb ? POULSBACK_OVL_SRC_MAX_H_RGB : POULSBACK_OVL_SRC_MAX_H))
++		return POULSBACK_OVERLAY_SOURCE_SIZE;
++	if ((s->x & 1) || (!single(s->format) && (s->y & 1)))
++		return POULSBACK_OVERLAY_SOURCE_ALIGN;
++	for (i = 0; i < (planes > 1 ? 2u : 1u); i++)
++		if (!s->pitch[i] || s->pitch[i] % 64 || s->pitch[i] > 8192)
++			return POULSBACK_OVERLAY_SOURCE_ALIGN;
++	if ((d->x | d->y | d->width | d->height) & 1 || d->width < 2
++		|| d->height < 2 || d->x + d->width > mode_width
++		|| d->y + d->height > mode_height)
++		return POULSBACK_OVERLAY_DEST;
++	if (s->width >= 4 * d->width || s->height >= 4 * d->height)
++		return POULSBACK_OVERLAY_DOWNSCALE;
++	return POULSBACK_OVERLAY_OK;
++}
++
++/* 64-byte units touched, as twice that less one, in the field's units of four
++ * (HW-OVL-002). */
++static u32 swords(u32 offset, u32 bytes)
++{
++	return ((((offset + bytes + 63) >> 6) - (offset >> 6)) * 2 - 1) << 2;
++}
++
++struct scales {
++	u32 x, y, x_uv, y_uv; /* 4.12 source pixels per destination pixel */
++};
++
++/* Oak Trail: (src - 1) << 12 / dst unless both axes are unscaled, luma rounded
++ * to twice the chroma step (psb_video). */
++static void scales(struct scales *c, enum poulsback_overlay_chip chip,
++	const struct poulsback_overlay_source *s,
++	const struct poulsback_overlay_dest *d)
++{
++	u32 shift_y = chroma_shift_y(s->format);
++
++	if (chip == POULSBACK_OVERLAY_POULSBO) {
++		c->x = (s->width << 12) / d->width;
++		c->y = (s->height << 12) / d->height;
++	} else if (s->width == d->width && s->height == d->height) {
++		c->x = c->y = 1u << 12;
++	} else {
++		c->x = ((s->width - 1) << 12) / d->width;
++		c->y = ((s->height - 1) << 12) / d->height;
++	}
++	c->x_uv = c->x >> chroma_shift_x(s->format);
++	c->y_uv = c->y >> shift_y;
++	if (chip == POULSBACK_OVERLAY_OAKTRAIL) {
++		c->x = c->x_uv << chroma_shift_x(s->format);
++		c->y = c->y_uv << shift_y;
++	}
++}
++
++static u32 scale_word(u32 x, u32 y)
++{
++	return (y & 0xfff) << 20 | ((x >> 12) & 0x3) << 16 | (x & 0xfff) << 3;
++}
++
++/* Poulsbo's initial phases for an even origin (EMGD): 4:2:0 chroma sits a
++ * quarter line off its luma; two line buffers start half a line in. Oak Trail
++ * leaves them zero (psb_video). */
++static void phases(struct poulsback_overlay_image *image,
++	enum poulsback_overlay_chip chip,
++	const struct poulsback_overlay_source *s, bool three)
++{
++	/* RGB: EMGD's phase update has no RGB case; all zero. */
++	if (chip != POULSBACK_OVERLAY_POULSBO || poulsback_overlay_rgb(s->format))
++		return;
++	if (packed(s->format)) {
++		if (!three) {
++			put(image, POULSBACK_OVL_YRGB_VPH, 0x80008000);
++			put(image, POULSBACK_OVL_UV_VPH, 0x80008000);
++		}
++		return;
++	}
++	if (three) {
++		/* luma field 1 +1 line; chroma field 0 -1 + 0.75, field 1 +0.25 */
++		put(image, POULSBACK_OVL_INIT_PHS, 0x00010f00);
++		put(image, POULSBACK_OVL_UV_VPH, 0x4000c000);
++	} else {
++		/* luma 0.5 and 1.5; chroma 0.25 and 0.75 */
++		put(image, POULSBACK_OVL_INIT_PHS, 0x00010000);
++		put(image, POULSBACK_OVL_YRGB_VPH, 0x80008000);
++		put(image, POULSBACK_OVL_UV_VPH, 0xc0004000);
++	}
++}
++
++static void clear_words(struct poulsback_overlay_image *image,
++	enum poulsback_overlay_chip chip, u32 pipe)
++{
++	memset(image, 0, POULSBACK_OVL_Y_VCOEFS);
++	put(image, POULSBACK_OVL_OCONFIG,
++		(pipe ? POULSBACK_OVL_OCONFIG_PIPE_B : 0)
++			| (chip == POULSBACK_OVERLAY_OAKTRAIL ? OCONFIG_OAKTRAIL : 0));
++}
++
++void poulsback_overlay_build_off(struct poulsback_overlay_image *image,
++	enum poulsback_overlay_chip chip, u32 pipe)
++{
++	memset(image, 0, sizeof(*image));
++	clear_words(image, chip, pipe);
++}
++
++void poulsback_overlay_default_colour(enum poulsback_overlay_chip chip,
++	struct poulsback_overlay_colour *colour)
++{
++	if (chip == POULSBACK_OVERLAY_POULSBO) {
++		/* EMGD's YUV midpoints: brightness -5, contrast 0x43, saturation 0x91 */
++		colour->brightness = -5;
++		colour->contrast = 0x43;
++		colour->saturation = 0x91;
++	} else {
++		/* psb_video's unity: brightness 0, contrast 0x40, saturation 0x80 */
++		colour->brightness = 0;
++		colour->contrast = 0x40;
++		colour->saturation = 0x80;
++	}
++}
++
++void poulsback_overlay_set_colour(struct poulsback_overlay_image *image,
++	const struct poulsback_overlay_colour *colour)
++{
++	s32 brightness = colour->brightness;
++	u32 contrast = colour->contrast, saturation = colour->saturation;
++
++	brightness = brightness < POULSBACK_OVL_BRIGHTNESS_MIN
++		? POULSBACK_OVL_BRIGHTNESS_MIN
++		: brightness > POULSBACK_OVL_BRIGHTNESS_MAX
++			? POULSBACK_OVL_BRIGHTNESS_MAX : brightness;
++	contrast = contrast > POULSBACK_OVL_CONTRAST_MAX
++		? POULSBACK_OVL_CONTRAST_MAX : contrast;
++	saturation = saturation > POULSBACK_OVL_SATURATION_MAX
++		? POULSBACK_OVL_SATURATION_MAX : saturation;
++	put(image, POULSBACK_OVL_OCLRC0, contrast << 18 | ((u32)brightness & 0xff));
++	put(image, POULSBACK_OVL_OCLRC1, saturation);
++}
++
++void poulsback_overlay_build(struct poulsback_overlay_image *image,
++	enum poulsback_overlay_chip chip, const struct poulsback_overlay_source *s,
++	const struct poulsback_overlay_dest *d, bool key_on, u32 key_rgb,
++	bool buffer1)
++{
++	struct poulsback_overlay_colour colour;
++	bool three = three_lines(chip, s), pack = single(s->format),
++		rgb = poulsback_overlay_rgb(s->format);
++	u32 shift_y = chroma_shift_y(s->format),
++		uv_width = s->width >> chroma_shift_x(s->format);
++	u32 bpp = bytes_per_pixel(s->format),
++		y = s->base[0] + s->y * s->pitch[0] + s->x * bpp;
++	u32 u = 0, v = 0, uv_line = (s->y >> shift_y) * s->pitch[1];
++	struct scales c;
++	u32 config, i;
++
++	scales(&c, chip, s, d);
++	/* YVU420 is shown as YUV420 with its chroma planes exchanged, so no byte
++	 * order bit is relied on. */
++	if (s->format == POULSBACK_OVERLAY_NV12) {
++		u = v = s->base[1] + uv_line + s->x;
++	} else if (!pack) {
++		u32 cb = s->format == POULSBACK_OVERLAY_YUV420 ? 1 : 2;
++
++		u = s->base[cb] + uv_line + s->x / 2;
++		v = s->base[3 - cb] + uv_line + s->x / 2;
++	} else if (rgb) {
++		/* No chroma plane: its pointers name the pixels, so any fetch stays
++		 * inside the framebuffer. */
++		u = v = y;
++	}
++	clear_words(image, chip, d->pipe);
++	/* OBUF_0Y, 1Y, 0U, 0V, 1U, 1V. */
++	for (i = 0; i < 6; i++)
++		put(image, POULSBACK_OVL_OBUF_0Y + 4 * i, i < 2 ? y : (i % 2 ? v : u));
++	put(image, POULSBACK_OVL_OSTRIDE,
++		s->pitch[0] | (pack ? 0 : s->pitch[1] << 16));
++	phases(image, chip, s, three);
++	put(image, POULSBACK_OVL_DWINPOS, d->y << 16 | d->x);
++	put(image, POULSBACK_OVL_DWINSZ, d->height << 16 | d->width);
++	put(image, POULSBACK_OVL_SWIDTH, uv_width << 16 | s->width);
++	/* NV12's interleaved chroma line counts its Cb samples' bytes, half the
++	 * line (EMGD, psb_video); packed pixels have two bytes each, RGB four
++	 * (EMGD counts both fields at the source's bytes per pixel). */
++	put(image, POULSBACK_OVL_SWIDTHSW,
++		swords(u, uv_width * (pack ? bpp : 1)) << 16
++			| swords(y, s->width * bpp));
++	put(image, POULSBACK_OVL_SHEIGHT, (s->height >> shift_y) << 16 | s->height);
++	put(image, POULSBACK_OVL_YRGBSCALE, scale_word(c.x, c.y));
++	put(image, POULSBACK_OVL_UVSCALE, scale_word(c.x_uv, c.y_uv));
++	put(image, POULSBACK_OVL_UVSCALEV, (c.y >> 12) << 16 | (c.y_uv >> 12));
++	if (rgb) {
++		/* The converter is bypassed; EMGD writes the neutral words. */
++		put(image, POULSBACK_OVL_OCLRC0, OCLRC0_RGB);
++		put(image, POULSBACK_OVL_OCLRC1, OCLRC1_RGB);
++	} else {
++		poulsback_overlay_default_colour(chip, &colour);
++		poulsback_overlay_set_colour(image, &colour);
++	}
++	put(image, POULSBACK_OVL_DCLRKV, key_on ? key_rgb & 0xffffff : 0);
++	put(image, POULSBACK_OVL_DCLRKM, DCLRKM_ENABLE | (key_on ? 0 : DCLRKM_ANY));
++	config = poulsback_overlay_word(image, POULSBACK_OVL_OCONFIG);
++	if (three)
++		config |= OCONFIG_THREE_LINES;
++	if (rgb)
++		config |= OCONFIG_CSC_BYPASS;
++	else if (s->bt709)
++		config |= OCONFIG_CSC_BT709;
++	put(image, POULSBACK_OVL_OCONFIG, config);
++	put(image, POULSBACK_OVL_OCMD,
++		POULSBACK_OVL_OCMD_ENABLE | ocmd_format(s->format)
++			| (buffer1 ? POULSBACK_OVL_OCMD_BUFFER1 : 0));
++}
++
++#define Q30 ((s64)1 << 30)
++#define Q20 ((s64)1 << 20)
++#define PI_Q30 ((s64)3373259426LL)
++
++static s64 mul30(s64 a, s64 b)
++{
++	return (a * b) / Q30;
++}
++
++static s64 div_round(s64 n, s64 d)
++{
++	return n < 0 ? -OVL_DIV(-n + d / 2, d) : OVL_DIV(n + d / 2, d);
++}
++
++/* sin(pi * n / d) in Q30, d > 0: a Taylor series to x^15 on [0, pi/2] (error
++ * below 1e-9 there). */
++static s64 sin_pi(s64 n, s64 d)
++{
++	/* 2^30 / ((2k)(2k + 1)) for k = 1..7 */
++	static const s64 inverse[] = {178956971, 53687091, 25565281, 14913081,
++		9761289, 6882844, 5113170};
++	bool negative = false;
++	s64 r = n - OVL_DIV(n, 2 * d) * 2 * d, x, x2, term, sum;
++	u32 k;
++
++	if (r < 0)
++		r += 2 * d;
++	if (r >= d) {
++		negative = true;
++		r -= d;
++	}
++	if (2 * r > d)
++		r = d - r;
++	x = OVL_DIV(PI_Q30 * r, d);
++	x2 = mul30(x, x);
++	term = sum = x;
++	for (k = 0; k < sizeof(inverse) / sizeof(inverse[0]); k++) {
++		term = -mul30(mul30(term, x2), inverse[k]);
++		sum += term;
++	}
++	return negative ? -sum : sum;
++}
++
++/* One coefficient in the register's 16-bit float: sign, a 2-bit exponent e
++ * (weight 2^(1-e): 3 below 0.25 ... 0 below 2.0) and a mantissa left-justified
++ * in [11:0]. *value (Q20) becomes the encoded value. */
++static bool encode(s64 *value, u32 bits, u16 *out)
++{
++	u64 magnitude = (u64)(*value < 0 ? -*value : *value);
++	u32 e;
++
++	for (e = 4; e-- > 0;) {
++		u64 mantissa = ((magnitude << (e + bits)) + (1u << 20)) >> 21;
++
++		if (mantissa < ((u64)1 << bits)) {
++			s64 got = (s64)(mantissa << (21 - e - bits));
++
++			*value = *value < 0 ? -got : got;
++			*out = (u16)((*value < 0 ? 0x8000u : 0) | e << 12
++				| (u32)mantissa << (12 - bits));
++			return true;
++		}
++	}
++	return false;
++}
++
++/* The filter follows the method of AOSP psb_video's psb_overlay.c, in fixed
++ * point. Sample i of 2n: a Hann window times sinc(x / cutoff), x = (i - n) /
++ * 32 pixels. */
++static s64 sample(u32 i, u32 n, u32 cutoff_q16)
++{
++	s64 at = (s64)i - n, window = Q30 / 2 - sin_pi((s64)n - 2 * i, 2 * n) / 2,
++		sinc = Q30;
++
++	if (at) {
++		s64 angle = OVL_DIV(PI_Q30 * at * 65536, 32LL * cutoff_q16);
++
++		sinc = OVL_DIV(sin_pi(at * 65536, 32LL * cutoff_q16) * Q30, angle);
++	}
++	return mul30(sinc, window);
++}
++
++bool poulsback_overlay_coefficients(u16 *table, u32 taps, u32 cutoff_q16,
++	u32 mantissa_bits, u32 centre_bits)
++{
++	u32 n = taps * 16, centre = (taps - 1) / 2, i, p, t, j;
++	s64 raw[5], c[5];
++	int side;
++
++	/* Phase p's tap t sits at sample p + 32 t. */
++	for (p = 0; p < POULSBACK_OVL_PHASES; p++) {
++		s64 sum = 0, error;
++
++		for (t = 0; t < taps; t++) {
++			raw[t] = sample(p + 32 * t, n, cutoff_q16);
++			sum += raw[t];
++		}
++		for (t = 0; t < taps; t++) {
++			c[t] = div_round(raw[t] * Q20, sum);
++			if (!encode(&c[t], t == centre ? centre_bits : mantissa_bits,
++					&table[p * taps + t]))
++				return false;
++		}
++		/* The rounding error goes to the centre tap, then outwards in pairs,
++		 * until the encoded phase sums to exactly 1.0. */
++		for (j = 0; j < taps; j++) {
++			side = j % 2 ? -(int)(j + 1) / 2 : (int)j / 2;
++			t = (u32)((int)centre + side);
++			for (error = Q20, i = 0; i < taps; i++)
++				error -= c[i];
++			if (!error)
++				break;
++			c[t] += error;
++			if (!encode(&c[t], t == centre ? centre_bits : mantissa_bits,
++					&table[p * taps + t]))
++				return false;
++		}
++		for (error = Q20, i = 0; i < taps; i++)
++			error -= c[i];
++		if (error)
++			return false;
++	}
++	return true;
++}
++
++/* q20 to Q16, at least 1.0. */
++static u32 cutoff(u64 q20)
++{
++	return q20 < (u64)Q20 ? 0x10000u : (u32)((q20 + 8) >> 4);
++}
++
++static u32 clamp_cut(u32 v)
++{
++	return v < 0x10000 ? 0x10000 : v > 0x30000 ? 0x30000 : v;
++}
++
++bool poulsback_overlay_build_coefficients(struct poulsback_overlay_image *image,
++	enum poulsback_overlay_chip chip, const struct poulsback_overlay_source *s,
++	const struct poulsback_overlay_dest *d)
++{
++	u16 *y_h = (u16 *)&image->word[POULSBACK_OVL_Y_HCOEFS / 4];
++	u16 *uv_h = (u16 *)&image->word[POULSBACK_OVL_UV_HCOEFS / 4];
++	u16 *y_v = (u16 *)&image->word[POULSBACK_OVL_Y_VCOEFS / 4];
++	u16 *uv_v = (u16 *)&image->word[POULSBACK_OVL_UV_VCOEFS / 4];
++	u32 yrgb = poulsback_overlay_word(image, POULSBACK_OVL_YRGBSCALE);
++	u32 uv = poulsback_overlay_word(image, POULSBACK_OVL_UVSCALE);
++	u32 vert = poulsback_overlay_word(image, POULSBACK_OVL_UVSCALEV);
++	u64 ratio_x = OVL_UDIV((u64)s->width << 20, d->width);
++	u64 ratio_y = OVL_UDIV((u64)s->height << 20, d->height);
++	u32 cut_y, cut_uv, xi = (yrgb >> 16) & 7, xi_uv = (uv >> 16) & 7;
++	u32 yi = (vert >> 16) & 0x7ff, yi_uv = vert & 0x7ff;
++	bool ok;
++
++	memset(y_v, 0, POULSBACK_OVL_IMAGE_BYTES - POULSBACK_OVL_Y_VCOEFS);
++	if (chip == POULSBACK_OVERLAY_OAKTRAIL) {
++		/* psb_video: the full horizontal ratio, clamped to 1.0..3.0; no
++		 * vertical tables (two line buffers). */
++		u32 x = ((yrgb >> 3) & 0xfff) | xi << 12,
++			x_uv = ((uv >> 3) & 0xfff) | xi_uv << 12;
++
++		cut_y = clamp_cut(x << 4);
++		cut_uv = clamp_cut(x_uv << 4);
++		return poulsback_overlay_coefficients(y_h, 5, cut_y, 7, 9)
++			&& poulsback_overlay_coefficients(uv_h, 3, cut_uv, 7, 9);
++	}
++	/* EMGD: the ratio over its integer step (1.0 when upscaling), chroma's by
++	 * its subsampling; vertical tables only with three line buffers. */
++	ok = poulsback_overlay_coefficients(y_h, 5,
++			cutoff(xi ? OVL_UDIV(ratio_x, xi) : 0), 7, 9)
++		&& poulsback_overlay_coefficients(uv_h, 3,
++			cutoff(xi_uv ? OVL_UDIV(ratio_x, xi_uv) >> chroma_shift_x(s->format)
++				: 0), 7, 9);
++	if (!ok || !(poulsback_overlay_word(image, POULSBACK_OVL_OCONFIG)
++			& OCONFIG_THREE_LINES))
++		return ok;
++	cut_y = cutoff(yi ? OVL_UDIV(ratio_y, yi) : 0);
++	cut_uv = cutoff(yi_uv ? OVL_UDIV(ratio_y, yi_uv) >> chroma_shift_y(s->format)
++		: 0);
++	return poulsback_overlay_coefficients(y_v, 3, cut_y, 6, 8)
++		&& poulsback_overlay_coefficients(uv_v, 3, cut_uv, 6, 6);
++}
+diff --git a/src/add-ons/accelerants/poulsbo/overlay_regs.h b/src/add-ons/accelerants/poulsbo/overlay_regs.h
+new file mode 100644
+index 0000000..0418bd4
+--- /dev/null
++++ b/src/add-ons/accelerants/poulsbo/overlay_regs.h
+@@ -0,0 +1,194 @@
++/*
++ * Taken from Poulsback (https://github.com/ishad0w/poulsback, commit 4010990,
++ * kernel/display/poulsback_overlay_regs.{c,h}): the GMA500 overlay's register
++ * image. Changed for this driver only where gcc 2.95 (Haiku's x86_gcc2) needs
++ * it -- no designated initializers or compound literals, declarations at the
++ * top of blocks -- and the Linux kernel branches are gone. The words it builds
++ * are unchanged; tools/overlay_regs_test.c checks them against Poulsback's own
++ * golden values.
++ *
++ * Copyright (c) 2026 ishad0w and the poulsback contributors
++ *
++ * Permission is hereby granted, free of charge, to any person obtaining a copy
++ * of this software and associated documentation files (the "Software"), to deal
++ * in the Software without restriction, including without limitation the rights
++ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++ * copies of the Software, and to permit persons to whom the Software is
++ * furnished to do so, subject to the following conditions:
++ *
++ * The above copyright notice and this permission notice shall be included in
++ * all copies or substantial portions of the Software.
++ *
++ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++ * SOFTWARE.
++ */
++
++/* The display overlay's register image (Poulsback's
++ * docs/internals/kernel/overlay.md, HW-OVL-001..005): the 0x700 bytes one
++ * update loads at the bound pipe's vblank. Poulsbo takes EMGD's PLB overlay
++ * values, Oak Trail psb_video's. No device access. */
++#ifndef POULSBACK_OVERLAY_REGS_H
++#define POULSBACK_OVERLAY_REGS_H
++
++#include <SupportDefs.h>
++
++typedef uint16 u16;
++typedef uint32 u32;
++typedef uint64 u64;
++typedef int32 s32;
++typedef int64 s64;
++
++/* The plane's largest source (HW-OVL-003, -006). */
++#define POULSBACK_OVL_SRC_MAX_W 1920u
++#define POULSBACK_OVL_SRC_MAX_H 1088u
++#define POULSBACK_OVL_SRC_MAX_W_RGB 960u
++#define POULSBACK_OVL_SRC_MAX_H_RGB 1080u
++
++/* Byte offsets in the image (HW-OVL-002). */
++#define POULSBACK_OVL_OBUF_0Y 0x00
++#define POULSBACK_OVL_OBUF_1Y 0x04
++#define POULSBACK_OVL_OBUF_0U 0x08
++#define POULSBACK_OVL_OBUF_0V 0x0c
++#define POULSBACK_OVL_OBUF_1U 0x10
++#define POULSBACK_OVL_OBUF_1V 0x14
++#define POULSBACK_OVL_OSTRIDE 0x18
++#define POULSBACK_OVL_YRGB_VPH 0x1c
++#define POULSBACK_OVL_UV_VPH 0x20
++#define POULSBACK_OVL_HORZ_PH 0x24
++#define POULSBACK_OVL_INIT_PHS 0x28
++#define POULSBACK_OVL_DWINPOS 0x2c
++#define POULSBACK_OVL_DWINSZ 0x30
++#define POULSBACK_OVL_SWIDTH 0x34
++#define POULSBACK_OVL_SWIDTHSW 0x38
++#define POULSBACK_OVL_SHEIGHT 0x3c
++#define POULSBACK_OVL_YRGBSCALE 0x40
++#define POULSBACK_OVL_UVSCALE 0x44
++#define POULSBACK_OVL_OCLRC0 0x48
++#define POULSBACK_OVL_OCLRC1 0x4c
++#define POULSBACK_OVL_DCLRKV 0x50
++#define POULSBACK_OVL_DCLRKM 0x54
++#define POULSBACK_OVL_SCLRKVH 0x58
++#define POULSBACK_OVL_SCLRKVL 0x5c
++#define POULSBACK_OVL_SCLRKM 0x60
++#define POULSBACK_OVL_OCONFIG 0x64
++#define POULSBACK_OVL_OCMD 0x68
++#define POULSBACK_OVL_UVSCALEV 0xa4
++#define POULSBACK_OVL_Y_VCOEFS 0x200
++#define POULSBACK_OVL_Y_HCOEFS 0x300
++#define POULSBACK_OVL_UV_VCOEFS 0x500 /* HW-OVL-002 */
++#define POULSBACK_OVL_UV_HCOEFS 0x600
++#define POULSBACK_OVL_IMAGE_BYTES 0x700
++
++#define POULSBACK_OVL_OCMD_ENABLE 0x1u
++#define POULSBACK_OVL_OCMD_BUFFER1 0x4u
++#define POULSBACK_OVL_OCONFIG_PIPE_B (1u << 18)
++#define POULSBACK_OVL_PHASES 17u
++
++enum poulsback_overlay_chip {
++	POULSBACK_OVERLAY_POULSBO,
++	POULSBACK_OVERLAY_OAKTRAIL
++};
++
++/* Memory layouts: NV12's plane 1 interleaves CbCr; YUV420's planes 1 and 2
++ * are Cb and Cr, YVU420's Cr and Cb. */
++enum poulsback_overlay_format {
++	POULSBACK_OVERLAY_NV12,
++	POULSBACK_OVERLAY_YUYV,
++	POULSBACK_OVERLAY_UYVY,
++	POULSBACK_OVERLAY_YUV420,
++	POULSBACK_OVERLAY_YVU420,
++	/* B, G, R, X bytes: EMGD programs it (OCMD 0x400, the converter
++	 * bypassed) though its admission list is YUV only (HW-OVL-006). */
++	POULSBACK_OVERLAY_XRGB8888
++};
++
++#define poulsback_overlay_rgb(format) \
++	((format) == POULSBACK_OVERLAY_XRGB8888)
++
++/* base: each plane's first byte as a display GTT address; pitch[0] luma or
++ * packed, pitch[1] chroma. */
++struct poulsback_overlay_source {
++	enum poulsback_overlay_format format;
++	u32 base[3], pitch[2];
++	u32 x, y, width, height;
++	/* The converter's matrix for a YUV source; BT.601 when false. */
++	bool bt709;
++};
++
++/* In the mode's pixels; pipe 0 is A. */
++struct poulsback_overlay_dest {
++	u32 x, y, width, height, pipe;
++};
++
++enum poulsback_overlay_refusal {
++	POULSBACK_OVERLAY_OK,
++	POULSBACK_OVERLAY_SOURCE_SIZE,	/* below 4x4 or above the largest source */
++	POULSBACK_OVERLAY_SOURCE_ALIGN, /* odd origin, unaligned plane or pitch */
++	POULSBACK_OVERLAY_DEST,		/* odd, below 2x2 or outside the mode */
++	POULSBACK_OVERLAY_DOWNSCALE,	/* 4x or more on an axis */
++	POULSBACK_OVERLAY_CLOCK		/* a dot clock of 340 MHz or more */
++};
++
++/* The colour controls (HW-OVL-005): brightness is a signed offset, contrast
++ * 0x40 and saturation 0x80 are 1.0. Hue (OCLRC1 bits 26..16) stays 0. */
++#define POULSBACK_OVL_BRIGHTNESS_MIN (-128)
++#define POULSBACK_OVL_BRIGHTNESS_MAX 127
++#define POULSBACK_OVL_CONTRAST_MAX 0x1ffu
++#define POULSBACK_OVL_SATURATION_MAX 0x3ffu
++struct poulsback_overlay_colour {
++	s32 brightness;
++	u32 contrast, saturation;
++};
++
++struct poulsback_overlay_image {
++	u32 word[POULSBACK_OVL_IMAGE_BYTES / 4];
++};
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/* The limits of HW-OVL-003. */
++enum poulsback_overlay_refusal poulsback_overlay_check(
++	const struct poulsback_overlay_source *,
++	const struct poulsback_overlay_dest *, u32 mode_width, u32 mode_height,
++	u32 clock_khz);
++/* The image of a checked frame; the coefficient tables stay as they are. Both
++ * buffer pointer sets are equal and buffer1 selects the active one. With
++ * key_on the overlay shows only where the primary's pixels equal key_rgb,
++ * else it covers its window. */
++void poulsback_overlay_build(struct poulsback_overlay_image *,
++	enum poulsback_overlay_chip, const struct poulsback_overlay_source *,
++	const struct poulsback_overlay_dest *, bool key_on, u32 key_rgb,
++	bool buffer1);
++/* After poulsback_overlay_build, whose scales it reads. False if a
++ * coefficient does not fit its encoding. */
++bool poulsback_overlay_build_coefficients(struct poulsback_overlay_image *,
++	enum poulsback_overlay_chip, const struct poulsback_overlay_source *,
++	const struct poulsback_overlay_dest *);
++void poulsback_overlay_default_colour(enum poulsback_overlay_chip,
++	struct poulsback_overlay_colour *);
++/* For a built YUV image, each field clamped to its range; an RGB image keeps
++ * build's neutral words. */
++void poulsback_overlay_set_colour(struct poulsback_overlay_image *,
++	const struct poulsback_overlay_colour *);
++/* The image of a disabled overlay (the park load). */
++void poulsback_overlay_build_off(struct poulsback_overlay_image *,
++	enum poulsback_overlay_chip, u32 pipe);
++/* One filter table: 17 phases of a Hann-windowed sinc at cutoff_q16 (1.0 =
++ * 0x10000, at least 1.0), each phase's sum exactly 1.0 after encoding. */
++bool poulsback_overlay_coefficients(u16 *table, u32 taps, u32 cutoff_q16,
++	u32 mantissa_bits, u32 centre_bits);
++
++#ifdef __cplusplus
++}
++#endif
++
++#define poulsback_overlay_word(image, offset) ((image)->word[(offset) / 4])
++
++#endif
 diff --git a/src/add-ons/kernel/bluetooth/hci/bluetooth.cpp b/src/add-ons/kernel/bluetooth/hci/bluetooth.cpp
 index add69e32e1..c616bab9d2 100644
 --- a/src/add-ons/kernel/bluetooth/hci/bluetooth.cpp
@@ -2383,7 +3489,7 @@ index 6a12b9aa07..35b04a0f39 100644
  SubInclude HAIKU_TOP src add-ons kernel drivers graphics s3 ;
 diff --git a/src/add-ons/kernel/drivers/graphics/poulsbo/Jamfile b/src/add-ons/kernel/drivers/graphics/poulsbo/Jamfile
 new file mode 100644
-index 0000000000..aaebc2150f
+index 0000000..aaebc21
 --- /dev/null
 +++ b/src/add-ons/kernel/drivers/graphics/poulsbo/Jamfile
 @@ -0,0 +1,8 @@
@@ -2397,10 +3503,10 @@ index 0000000000..aaebc2150f
 +	;
 diff --git a/src/add-ons/kernel/drivers/graphics/poulsbo/poulsbo.c b/src/add-ons/kernel/drivers/graphics/poulsbo/poulsbo.c
 new file mode 100644
-index 0000000000..566538b3b6
+index 0000000..082af4c
 --- /dev/null
 +++ b/src/add-ons/kernel/drivers/graphics/poulsbo/poulsbo.c
-@@ -0,0 +1,348 @@
+@@ -0,0 +1,626 @@
 +/*
 + * Poulsbo 커널 드라이버.
 + *
@@ -2443,6 +3549,34 @@ index 0000000000..566538b3b6
 +static poulsbo_shared_info* sShared = NULL;
 +static uint8* sRegisters = NULL;
 +
++/* --- 오버레이 창 ------------------------------------------------------
++ *
++ * GTT 의 끝 32 MB(맨 마지막 칸 앞의 8192 칸)를 오버레이 버퍼용으로 쓴다.
++ * BIOS 는 스톨른 뒤의 칸을 모두 스크래치 페이지로 채워 두므로, 창의 칸이
++ * 전부 그 값일 때만 창을 연다. 버퍼마다 시스템 RAM 페이지를 잡아 칸에
++ * 묶는다. 디스플레이 엔진은 GTT 를 거쳐 그 페이지를 읽고, CPU 는 그
++ * 페이지를 담은 영역(clone 가능)으로 바로 쓴다 - 이 칩에서 CPU 의 애퍼처
++ * 접근은 GTT 를 따르지 않는다(poulsbo.h 참고). 캐시는 accelerant 가
++ * 적재 전에 clflush 로 내린다. */
++#define OVERLAY_WINDOW_PAGES	8192
++#define OVERLAY_MAX_BUFFERS		16
++
++typedef struct {
++	void*	owner;		/* 할당한 열린 장치(cookie) */
++	uint32	first;		/* 창 안의 첫 페이지 */
++	uint32	pages;
++	area_id	area;		/* 페이지를 잡고 있는 커널 영역 */
++} overlay_allocation;
++
++static area_id sGTTArea = -1;
++static volatile uint32* sGTT = NULL;
++static uint32 sGTTEntries = 0;
++static uint32 sScratchEntry = 0;
++static uint32 sWindowFirst = 0;		/* 창의 첫 GTT 칸 */
++static sem_id sOverlayLock = -1;
++static uint8 sWindowUsed[OVERLAY_WINDOW_PAGES];
++static overlay_allocation sAllocations[OVERLAY_MAX_BUFFERS];
++
 +static const char* sDeviceNames[] = { "graphics/poulsbo", NULL };
 +
 +
@@ -2450,6 +3584,197 @@ index 0000000000..566538b3b6
 +read32(uint32 offset)
 +{
 +	return *(volatile uint32*)(sRegisters + offset);
++}
++
++
++/* 앞선 GTT 쓰기가 모두 닿게 마지막 칸을 읽고, 캐시를 비운다. 페이지를
++   잡을 때 커널이 캐시를 거쳐 지운 내용이 나중에 밀려 나와 버퍼를 덮지
++   않게 하려는 것이다 (intel_gart 의 intel_flush_tlbs 와 같다). */
++static void
++flush_gtt(void)
++{
++	(void)sGTT[sGTTEntries - 1];
++	__asm__ __volatile__("wbinvd" ::: "memory");
++}
++
++
++static void
++unbind_pages(uint32 first, uint32 pages)
++{
++	uint32 i;
++	for (i = 0; i < pages; i++) {
++		sGTT[sWindowFirst + first + i] = sScratchEntry;
++		sWindowUsed[first + i] = 0;
++	}
++	flush_gtt();
++}
++
++
++/* 페이지를 잡아 창의 [first, first + pages) 칸에 묶는다. */
++static status_t
++bind_new_pages(uint32 first, uint32 pages, area_id* _area,
++	uint32* _physical)
++{
++	physical_entry entry;
++	uint8* address;
++	area_id area;
++	uint32 i;
++
++	area = create_area("poulsbo overlay memory", (void**)&address,
++		B_ANY_KERNEL_ADDRESS, pages * B_PAGE_SIZE, B_FULL_LOCK,
++		POULSBO_AREA_PROTECTION);
++	if (area < B_OK)
++		return area;
++	memset(address, 0, pages * B_PAGE_SIZE);
++
++	for (i = 0; i < pages; i++) {
++		if (get_memory_map(address + i * B_PAGE_SIZE, B_PAGE_SIZE, &entry, 1)
++				!= B_OK
++			|| (uint64)entry.address + B_PAGE_SIZE > 0x100000000ULL) {
++			/* GTT 칸은 32 비트 물리 주소만 담는다 */
++			unbind_pages(first, i);
++			delete_area(area);
++			return B_NO_MEMORY;
++		}
++		if (i == 0)
++			*_physical = (uint32)entry.address;
++		sGTT[sWindowFirst + first + i] = (uint32)entry.address | 1;
++		sWindowUsed[first + i] = 1;
++	}
++	flush_gtt();
++	*_area = area;
++	return B_OK;
++}
++
++
++/* GTT 끝의 32 MB 를 오버레이 창으로 연다. 실패해도 드라이버는 그대로
++   동작하고, 오버레이만 없다. */
++static void
++open_overlay_window(void)
++{
++	uint32 i, stolenPages;
++
++	sGTTArea = map_physical_memory("poulsbo gtt",
++		sPCIInfo.u.h0.base_registers[3], sPCIInfo.u.h0.base_register_sizes[3],
++		B_ANY_KERNEL_ADDRESS, B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA,
++		(void**)&sGTT);
++	if (sGTTArea < B_OK)
++		return;
++	sGTTEntries = sPCIInfo.u.h0.base_register_sizes[3] / 4;
++	if (sGTTEntries > sPCIInfo.u.h0.base_register_sizes[2] / B_PAGE_SIZE)
++		sGTTEntries = sPCIInfo.u.h0.base_register_sizes[2] / B_PAGE_SIZE;
++	if (sGTTEntries < 2 * OVERLAY_WINDOW_PAGES)
++		goto fail;
++	/* VAIO P 의 BIOS 는 스톨른 뒤의 칸을 모두 한 스크래치 페이지로 채우고,
++	   맨 마지막 칸 하나만 다른 페이지에 둔다. 그 칸은 건드리지 않고, 창은
++	   그 바로 앞에서 끝난다. 스크래치 값은 스톨른 바로 다음 칸에서 읽는다. */
++	stolenPages = (sShared->stolen_size + B_PAGE_SIZE - 1) / B_PAGE_SIZE;
++	sWindowFirst = sGTTEntries - 1 - OVERLAY_WINDOW_PAGES;
++	if (sWindowFirst <= stolenPages)
++		goto fail;
++	sScratchEntry = sGTT[stolenPages];
++	if ((sScratchEntry & 1) == 0)
++		goto fail;
++	for (i = sWindowFirst; i < sWindowFirst + OVERLAY_WINDOW_PAGES; i++) {
++		if (sGTT[i] != sScratchEntry) {
++			TRACE("GTT 칸 %u 이 쓰이고 있다 (%08x) - 오버레이 없음\n",
++				(unsigned)i, (unsigned)sGTT[i]);
++			goto fail;
++		}
++	}
++
++	sOverlayLock = create_sem(1, "poulsbo overlay");
++	if (sOverlayLock < B_OK)
++		goto fail;
++	memset(sWindowUsed, 0, sizeof(sWindowUsed));
++	memset(sAllocations, 0, sizeof(sAllocations));
++
++	sShared->overlay_window_gtt = sWindowFirst * B_PAGE_SIZE;
++	sShared->overlay_window_size = OVERLAY_WINDOW_PAGES * B_PAGE_SIZE;
++	TRACE("오버레이 창: GTT %08x, %u MB, 스크래치 %08x\n",
++		(unsigned)sShared->overlay_window_gtt,
++		(unsigned)(sShared->overlay_window_size >> 20),
++		(unsigned)sScratchEntry);
++	return;
++
++fail:
++	if (sOverlayLock >= B_OK) delete_sem(sOverlayLock);
++	if (sGTTArea >= B_OK) delete_area(sGTTArea);
++	sOverlayLock = sGTTArea = -1;
++	sGTT = NULL;
++}
++
++
++static void
++free_allocation(overlay_allocation* allocation)
++{
++	unbind_pages(allocation->first, allocation->pages);
++	delete_area(allocation->area);
++	memset(allocation, 0, sizeof(*allocation));
++}
++
++
++static status_t
++allocate_overlay_memory(void* owner, poulsbo_overlay_memory* memory)
++{
++	uint32 pages, run, first, i, slot;
++	status_t status;
++
++	if (sShared->overlay_window_size == 0)
++		return B_NOT_SUPPORTED;
++	pages = (memory->size + B_PAGE_SIZE - 1) / B_PAGE_SIZE;
++	if (pages == 0 || pages > OVERLAY_WINDOW_PAGES)
++		return B_BAD_VALUE;
++
++	for (slot = 0; slot < OVERLAY_MAX_BUFFERS; slot++) {
++		if (sAllocations[slot].pages == 0)
++			break;
++	}
++	if (slot == OVERLAY_MAX_BUFFERS)
++		return B_NO_MEMORY;
++
++	/* 첫 맞는 자리 */
++	run = 0;
++	first = 0;
++	for (i = 0; i < OVERLAY_WINDOW_PAGES; i++) {
++		if (sWindowUsed[i]) {
++			run = 0;
++			continue;
++		}
++		if (run == 0)
++			first = i;
++		if (++run == pages)
++			break;
++	}
++	if (run < pages)
++		return B_NO_MEMORY;
++
++	status = bind_new_pages(first, pages, &sAllocations[slot].area,
++		&memory->physical);
++	if (status != B_OK)
++		return status;
++	sAllocations[slot].owner = owner;
++	sAllocations[slot].first = first;
++	sAllocations[slot].pages = pages;
++	memory->offset = first * B_PAGE_SIZE;
++	memory->area = sAllocations[slot].area;
++	return B_OK;
++}
++
++
++static status_t
++free_overlay_memory(void* owner, uint32 offset)
++{
++	uint32 slot;
++	for (slot = 0; slot < OVERLAY_MAX_BUFFERS; slot++) {
++		if (sAllocations[slot].pages != 0
++			&& sAllocations[slot].owner == owner
++			&& sAllocations[slot].first * B_PAGE_SIZE == offset) {
++			free_allocation(&sAllocations[slot]);
++			return B_OK;
++		}
++	}
++	return B_BAD_VALUE;
 +}
 +
 +
@@ -2627,6 +3952,7 @@ index 0000000000..566538b3b6
 +	sShared->sprite_size = stolenSize > sShared->sprite_offset
 +		? stolenSize - sShared->sprite_offset : 0;
 +	read_current_mode(&sShared->current_mode);
++	open_overlay_window();
 +
 +	TRACE("%ux%u, stride %u, 스톨른 %08x (%u KB), 커서 %08x, "
 +		"스프라이트 %u KB\n",
@@ -2654,6 +3980,15 @@ index 0000000000..566538b3b6
 +void
 +uninit_driver(void)
 +{
++	uint32 slot;
++	if (sGTT != NULL) {
++		for (slot = 0; slot < OVERLAY_MAX_BUFFERS; slot++) {
++			if (sAllocations[slot].pages != 0)
++				free_allocation(&sAllocations[slot]);
++		}
++	}
++	if (sOverlayLock >= B_OK) delete_sem(sOverlayLock);
++	if (sGTTArea >= B_OK) delete_area(sGTTArea);
 +	if (sSharedArea >= B_OK) delete_area(sSharedArea);
 +	if (sCursorArea >= B_OK) delete_area(sCursorArea);
 +	if (sFramebufferArea >= B_OK) delete_area(sFramebufferArea);
@@ -2670,11 +4005,13 @@ index 0000000000..566538b3b6
 +}
 +
 +
++/* 열린 장치마다 cookie 를 따로 둔다. 오버레이 메모리는 그 cookie 에
++   딸리고, 장치가 닫히면(app_server 가 죽어도) 함께 풀린다. */
 +static status_t
 +device_open(const char* name, uint32 flags, void** cookie)
 +{
-+	*cookie = NULL;
-+	return B_OK;
++	*cookie = malloc(1);
++	return *cookie != NULL ? B_OK : B_NO_MEMORY;
 +}
 +
 +
@@ -2688,6 +4025,16 @@ index 0000000000..566538b3b6
 +static status_t
 +device_free(void* cookie)
 +{
++	uint32 slot;
++	if (sOverlayLock >= B_OK && acquire_sem(sOverlayLock) == B_OK) {
++		for (slot = 0; slot < OVERLAY_MAX_BUFFERS; slot++) {
++			if (sAllocations[slot].pages != 0
++				&& sAllocations[slot].owner == cookie)
++				free_allocation(&sAllocations[slot]);
++		}
++		release_sem(sOverlayLock);
++	}
++	free(cookie);
 +	return B_OK;
 +}
 +
@@ -2708,25 +4055,62 @@ index 0000000000..566538b3b6
 +}
 +
 +
++/* buffer 는 ioctl 을 부른 프로세스의 주소다. 커널에서 직접 읽고 쓰면
++   잘못된 주소 하나로 커널 패닉이 나므로 user_strlcpy/user_memcpy 로만
++   다룬다 (intel_extreme 과 같은 방식). length 는 B_GET_* 호출에서 0 으로
++   오기도 하므로 문자열은 B_PATH_NAME_LENGTH 를 상한으로 쓴다. */
 +static status_t
 +device_control(void* cookie, uint32 op, void* buffer, size_t length)
 +{
 +	switch (op) {
 +		case B_GET_ACCELERANT_SIGNATURE:
-+			strcpy((char*)buffer, POULSBO_ACCELERANT_NAME);
++			if (user_strlcpy((char*)buffer, POULSBO_ACCELERANT_NAME,
++					B_FILE_NAME_LENGTH) < B_OK)
++				return B_BAD_ADDRESS;
 +			return B_OK;
 +
 +		case B_GET_PATH_FOR_DEVICE:
-+			strcpy((char*)buffer, "/dev/graphics/poulsbo");
++			if (user_strlcpy((char*)buffer, "/dev/graphics/poulsbo",
++					B_PATH_NAME_LENGTH) < B_OK)
++				return B_BAD_ADDRESS;
 +			return B_OK;
 +
 +		case POULSBO_GET_PRIVATE_DATA:
 +		{
-+			poulsbo_private_data* data = (poulsbo_private_data*)buffer;
-+			if (data->magic != POULSBO_PRIVATE_MAGIC)
++			poulsbo_private_data data;
++			if (user_memcpy(&data, buffer, sizeof(data)) < B_OK)
++				return B_BAD_ADDRESS;
++			if (data.magic != POULSBO_PRIVATE_MAGIC)
 +				return B_BAD_VALUE;
-+			data->shared_info_area = sSharedArea;
++			data.shared_info_area = sSharedArea;
++			if (user_memcpy(buffer, &data, sizeof(data)) < B_OK)
++				return B_BAD_ADDRESS;
 +			return B_OK;
++		}
++
++		case POULSBO_ALLOCATE_OVERLAY_MEMORY:
++		case POULSBO_FREE_OVERLAY_MEMORY:
++		{
++			poulsbo_overlay_memory memory;
++			status_t status;
++			if (user_memcpy(&memory, buffer, sizeof(memory)) < B_OK)
++				return B_BAD_ADDRESS;
++			if (memory.magic != POULSBO_PRIVATE_MAGIC)
++				return B_BAD_VALUE;
++			if (sOverlayLock < B_OK)
++				return B_NOT_SUPPORTED;
++			status = acquire_sem(sOverlayLock);
++			if (status != B_OK)
++				return status;
++			if (op == POULSBO_ALLOCATE_OVERLAY_MEMORY)
++				status = allocate_overlay_memory(cookie, &memory);
++			else
++				status = free_overlay_memory(cookie, memory.offset);
++			release_sem(sOverlayLock);
++			if (status == B_OK
++				&& user_memcpy(buffer, &memory, sizeof(memory)) < B_OK)
++				return B_BAD_ADDRESS;
++			return status;
 +		}
 +	}
 +	return B_DEV_INVALID_IOCTL;

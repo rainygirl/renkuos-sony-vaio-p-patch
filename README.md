@@ -121,11 +121,16 @@ in a back buffer in main memory and pushes finished rectangles to the screen, so
 it never copies inside the frame buffer. Measured here, that back buffer work
 costs about as much as the engine would. There is no 3D acceleration.
 
-The chip's sprite plane is offered through the overlay hooks - a second RGB
-surface the display engine composites, positioned anywhere on screen, at 1:1.
-There is no overlay plane on this hardware and therefore no YUV conversion or
-scaling, and Haiku's own overlay path does not yet hand the buffer to the
-application correctly, so nothing uses it today.
+The chip's video overlay engine is offered through the overlay hooks: it takes
+`B_YCbCr422` up to 1920x1088 (or `B_RGB32` up to 960x1080) and scales it in
+hardware, so MediaPlayer does no colour conversion or scaling on the CPU.
+Buffers are system RAM bound into the GPU's address table, so 720p and 1080p
+both fit. The overlay registers, the order they must be set in and the display
+FIFO split come from Alex's (ishad0w)
+[Poulsback](https://github.com/ishad0w/poulsback), the open driver and
+documentation for the GMA 500/600; its MIT register-image encoder is carried
+with its notice. Earlier versions of this patch said the chip had no overlay
+and used the RGB-only sprite plane instead; that was wrong.
 
 The same driver is available separately, for unpatched systems, at
 [haiku-gma500-driver](https://github.com/rainygirl/renkuos-gma500-driver).
