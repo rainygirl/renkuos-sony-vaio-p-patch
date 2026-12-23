@@ -260,9 +260,18 @@ index f7b3ba70df..f2965fcfd4 100644
  	resizefs
  	rmattr
 diff --git a/build/jam/images/definitions/regular b/build/jam/images/definitions/regular
-index 825903ff3e..17a9d31e3a 100644
+index 825903ff3e..bb6c3f815d 100644
 --- a/build/jam/images/definitions/regular
 +++ b/build/jam/images/definitions/regular
+@@ -27,7 +27,7 @@ SYSTEM_BIN += [ FFilterByBuildFeatures
+ 	screenshot
+ 	setcontrollook
+ 	setdecor
+-	sonyctl@x86,x86_64
++	# VAIO P: no sonyctl, its sony_snc is left out below.
+ 	spamdbm
+ 	translate
+ 	WindowShade
 @@ -192,6 +192,14 @@ SYSTEM_ADD_ONS_ACCELERANTS += [ FFilterByBuildFeatures
  	x86 @{
  		3dfx.accelerant
@@ -288,15 +297,22 @@ index 825903ff3e..17a9d31e3a 100644
  	}@ # x86
  ] ;
  
-@@ -351,6 +362,7 @@ SYSTEM_ADD_ONS_DRIVERS_POWER += [ FFilterByBuildFeatures
+@@ -351,7 +362,13 @@ SYSTEM_ADD_ONS_DRIVERS_POWER += [ FFilterByBuildFeatures
  	acpi_lid@x86,x86_64
  	apple_smc@x86,x86_64
  	axp288@x86,x86_64
+-	sony_snc@x86,x86_64
++	# VAIO P: sony_ec instead of sony_snc. Both bind SNY5001, and an ACPI
++	# node takes every driver that supports it (B_FIND_MULTIPLE_CHILDREN),
++	# so with both in the image both attach and both arm the hotkey
++	# handles. sony_ec carries what this model needs and sony_snc does not:
++	# the SCH brightness register, the radio and Bluetooth power
++	# sub-functions, the backlight module.
 +	sony_ec@x86,x86_64
- 	sony_snc@x86,x86_64
  	thinkpad_hkey@x86,x86_64
  ] ;
-@@ -421,6 +433,10 @@ if $(TARGET_ARCH) = x86 || $(TARGET_ARCH) = x86_64 {
+ 
+@@ -421,6 +438,10 @@ if $(TARGET_ARCH) = x86 || $(TARGET_ARCH) = x86_64 {
  		06-4c-04:11045e50e2a617def5c2f6227cd6eaf0a565f0a5772b8da2422b432d77ed6a0f
  		# Skylake U and Y (Core 6th generation, mobile).
  		06-4e-03:2bbc1de08a66818f3f30f91e398d4ce0653a0a135954d4b12a9fe24d4da90819
@@ -4034,10 +4050,10 @@ index 0000000000..f7d6080a04
 +	;
 diff --git a/src/add-ons/kernel/drivers/power/sony_ec/sony_ec.cpp b/src/add-ons/kernel/drivers/power/sony_ec/sony_ec.cpp
 new file mode 100644
-index 0000000000..98c786207e
+index 0000000000..8e2760c67c
 --- /dev/null
 +++ b/src/add-ons/kernel/drivers/power/sony_ec/sony_ec.cpp
-@@ -0,0 +1,781 @@
+@@ -0,0 +1,776 @@
 +/*
 + * Copyright 2026, Haiku, Inc. All rights reserved.
 + * Distributed under the terms of the MIT License.
@@ -4640,12 +4656,7 @@ index 0000000000..98c786207e
 +	}
 +
 +	TRACE("found Sony SNC device (%s)\n", hid);
-+	// RenkuOS also ships sony_snc for the same SNY5001 device, at 0.6. The
-+	// device manager attaches only the best driver, and on a tie whichever
-+	// it finds first, so this one bids higher: it carries what this model
-+	// needs and sony_snc does not (the SCH brightness register, the radio
-+	// and Bluetooth power sub-functions, the backlight module).
-+	return 0.7;
++	return 0.6;
 +}
 +
 +
