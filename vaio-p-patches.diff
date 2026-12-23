@@ -8018,7 +8018,7 @@ index f52f068155..484279715d 100644
  get_drive_parameters(uint8 drive, drive_parameters *parameters)
  {
 diff --git a/src/system/boot/platform/bios_ia32/smp.cpp b/src/system/boot/platform/bios_ia32/smp.cpp
-index 831f57a7e6..b13d7dd8f6 100644
+index 831f57a7e6..b11ccd54ed 100644
 --- a/src/system/boot/platform/bios_ia32/smp.cpp
 +++ b/src/system/boot/platform/bios_ia32/smp.cpp
 @@ -10,6 +10,7 @@
@@ -8044,7 +8044,7 @@ index 831f57a7e6..b13d7dd8f6 100644
  #include "mmu.h"
  #include "acpi.h"
  
-@@ -474,6 +477,945 @@ smp_park_cpu(uint32 cpu)
+@@ -474,6 +477,953 @@ smp_park_cpu(uint32 cpu)
  }
  
  
@@ -8055,6 +8055,14 @@ index 831f57a7e6..b13d7dd8f6 100644
 +static const uint32 kTrampolineCode  = 0x9f000;
 +static const uint32 kTrampolineStack = 0x9e000;
 +#endif
++
++// Words kept at the top of an AP's kernel stack. The trampoline "returns" into
++// the entry function, whose address is the lowest of them. The ones above it
++// have to exist: when the compiler realigns the stack in the function's
++// prologue, it copies the return address and thus reads above the initial stack
++// pointer. With the address in the very last word that was the next, unmapped
++// page, and the AP triple faulted.
++static const uint32 kApStackReserve = 4;
 +
 +// Written by the trampoline once it reaches 32-bit protected mode; lets the
 +// BSP tell "already parked, just hand over the page directory" from "never
@@ -8990,7 +8998,7 @@ index 831f57a7e6..b13d7dd8f6 100644
  void
  smp_boot_other_cpus(void (*entryFunc)(void))
  {
-@@ -496,9 +1438,26 @@ smp_boot_other_cpus(void (*entryFunc)(void))
+@@ -496,9 +1446,26 @@ smp_boot_other_cpus(void (*entryFunc)(void))
  	uint32 trampolineStack = 0x9e000;
  #endif
  
@@ -9018,7 +9026,16 @@ index 831f57a7e6..b13d7dd8f6 100644
  
  	const bool bounded = smp_cpu_wants_bounded_startup();
  	const uint32 attempts = bounded ? kApStartupAttempts : 1;
-@@ -525,6 +1484,45 @@ smp_boot_other_cpus(void (*entryFunc)(void))
+@@ -517,7 +1484,7 @@ smp_boot_other_cpus(void (*entryFunc)(void))
+ 			KERNEL_STACK_SIZE);
+ 		tempStack = (finalStack
+ 			+ (KERNEL_STACK_SIZE + KERNEL_STACK_GUARD_PAGES * B_PAGE_SIZE)
+-				/ sizeof(uint32)) - 1;
++				/ sizeof(uint32)) - kApStackReserve;
+ 		*tempStack = (uint32)entryFunc;
+ 
+ 		// Where bounded startup applies, run the whole INIT/SIPI/wait
+@@ -525,6 +1492,46 @@ smp_boot_other_cpus(void (*entryFunc)(void))
  		// visible action on the first attempt and comes up on a later one.
  		// Everywhere else this is one pass with the original unbounded
  		// waits, exactly as before.
@@ -9042,7 +9059,8 @@ index 831f57a7e6..b13d7dd8f6 100644
 +
 +			tempStack = (uint32 *)(trampolineStack + B_PAGE_SIZE - 4);
 +			*tempStack = ((uint32)finalStack) + KERNEL_STACK_SIZE
-+				+ KERNEL_STACK_GUARD_PAGES * B_PAGE_SIZE - sizeof(uint32);
++				+ KERNEL_STACK_GUARD_PAGES * B_PAGE_SIZE
++					- kApStackReserve * sizeof(uint32);
 +			tempStack--;
 +			*tempStack = x86_read_cr3() & 0xfffff000;
 +
@@ -9064,7 +9082,17 @@ index 831f57a7e6..b13d7dd8f6 100644
  		bool started = false;
  
  		for (uint32 attempt = 0; attempt < attempts && !started; attempt++) {
-@@ -669,6 +1667,16 @@ smp_boot_other_cpus(void (*entryFunc)(void))
+@@ -534,7 +1541,8 @@ smp_boot_other_cpus(void (*entryFunc)(void))
+ 			tempStack = (uint32 *)(trampolineStack + B_PAGE_SIZE - 4);
+ 			// final location of the stack
+ 			*tempStack = ((uint32)finalStack) + KERNEL_STACK_SIZE
+-				+ KERNEL_STACK_GUARD_PAGES * B_PAGE_SIZE - sizeof(uint32);
++				+ KERNEL_STACK_GUARD_PAGES * B_PAGE_SIZE
++					- kApStackReserve * sizeof(uint32);
+ 			tempStack--;
+ 			// page dir
+ 			*tempStack = x86_read_cr3() & 0xfffff000;
+@@ -669,6 +1677,16 @@ smp_boot_other_cpus(void (*entryFunc)(void))
  			// would have started. On the machine this was written for that
  			// is exactly one CPU, the Hyper-Threading sibling, and it is
  			// the last in the list.
@@ -9081,7 +9109,7 @@ index 831f57a7e6..b13d7dd8f6 100644
  			smp_park_cpu(i);
  
  			dprintf("smp: cpu %" B_PRIu32 " (apic id %u) did not start after "
-@@ -696,6 +1704,40 @@ smp_add_safemode_menus(Menu *menu)
+@@ -696,6 +1714,40 @@ smp_add_safemode_menus(Menu *menu)
  {
  	MenuItem *item;
  
