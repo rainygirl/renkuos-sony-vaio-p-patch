@@ -13,11 +13,11 @@ RenkuOS publishes x86_64 images, which the VAIO P cannot run: its Atom Z520 has 
 `renku-vaio-p-current.iso.gz` is RenkuOS/Source commit
 `b2f4bd0324` (`main` on 2026-12-22) with the patches in this repository
 and the patched wpa_supplicant from
-[`wpa_supplicant/`](wpa_supplicant/). [Download it from the GitHub release](https://github.com/rainygirl/renkuos-sony-vaio-p-patch/releases/tag/2026.12.23)
+[`wpa_supplicant/`](wpa_supplicant/). [Download it from the GitHub release](https://github.com/rainygirl/renkuos-sony-vaio-p-patch/releases/tag/2026.12.26)
 and unpack it with `gunzip` before writing it to a USB stick.
 
-- `renku-vaio-p-current.iso.gz` SHA-256: `50b0d92d58f75ff3de6f7885acbe8d9eaf024f7193cec615d46e4aeb80e50100`
-- `renku-vaio-p-current.iso` (unpacked) SHA-256: `5ae19b3b270b16d0e5ef11b4c08762819f35d1f7255a189af023f4a3a5996a72`
+- `renku-vaio-p-current.iso.gz` SHA-256: `c54509e520b6deb8df5a6d48aa8c9db0541c28016e9843c74747f55377108376`
+- `renku-vaio-p-current.iso` (unpacked) SHA-256: `ed06a106248c5ef82803190a83050de262327864d54cacce20d35f218c22cfd3`
 
 The ISO was tested in QEMU with the VAIO P's CPU (`qemu-system-i386 -cpu n270 -smp 1`):
 it boots to the Welcome dialog and, with "Try it out", to the desktop with
@@ -141,12 +141,15 @@ WebPositive plays HTML5 video, YouTube included, and the H.264 is decoded on
 the GMA500's video decoder: 360p from YouTube costs 5.8 ms of CPU per frame
 against 17.1 ms in software. The ISO ships four packages for it from the
 `x86_gcc2-webpositive` repository on pkgman.rainygirl.com --
-`haikuwebkit_x86` 1.9.19-22 (HaikuWebKit 1.9.19 never registered its media
+`haikuwebkit_x86` 1.9.19-30 (HaikuWebKit 1.9.19 never registered its media
 engine, so no `<video>` played at all), the `msvdx_media_x86` Media Kit
 decoder, Intel's `msvdx_firmware`, and `webpositive_hwvideo` tying them
 together. Source and notes:
 [haiku-webpositive-msvdx](https://github.com/rainygirl/renkuos-webpositive-msvdx).
 `MSVDX_MEDIA=0` in WebPositive's environment forces software decoding.
+Since 2026.12.26 the four are RENKU builds (`haikuwebkit_x86` 1.9.19-30,
+`msvdx_media_x86` 1.0.0-4, `msvdx_firmware` 0.30-2, `webpositive_hwvideo`
+1.0.0-2), the same files as in the repository.
 
 ## CA certificates
 

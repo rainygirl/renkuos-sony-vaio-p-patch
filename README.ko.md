@@ -13,11 +13,11 @@ RenkuOS는 x86_64 이미지를 배포하지만 VAIO P의 Atom Z520은 long mode�
 `renku-vaio-p-current.iso.gz`는 RenkuOS/Source 커밋
 `b2f4bd0324`(2026-12-22의 `main`)에 이 저장소의 패치와
 [`wpa_supplicant/`](wpa_supplicant/)의 패치된 wpa_supplicant를 넣은 것입니다.
-[GitHub 릴리스에서 다운로드](https://github.com/rainygirl/renkuos-sony-vaio-p-patch/releases/tag/2026.12.23)한 뒤
+[GitHub 릴리스에서 다운로드](https://github.com/rainygirl/renkuos-sony-vaio-p-patch/releases/tag/2026.12.26)한 뒤
 `gunzip`으로 압축을 풀어 USB에 쓰면 됩니다.
 
-- `renku-vaio-p-current.iso.gz` SHA-256: `50b0d92d58f75ff3de6f7885acbe8d9eaf024f7193cec615d46e4aeb80e50100`
-- `renku-vaio-p-current.iso` (압축 해제 후) SHA-256: `5ae19b3b270b16d0e5ef11b4c08762819f35d1f7255a189af023f4a3a5996a72`
+- `renku-vaio-p-current.iso.gz` SHA-256: `c54509e520b6deb8df5a6d48aa8c9db0541c28016e9843c74747f55377108376`
+- `renku-vaio-p-current.iso` (압축 해제 후) SHA-256: `ed06a106248c5ef82803190a83050de262327864d54cacce20d35f218c22cfd3`
 
 VAIO P와 같은 CPU로 설정한 QEMU(`qemu-system-i386 -cpu n270 -smp 1`)에서
 Welcome 창까지 부팅되고, "Try it out"으로 Deskbar와 Tracker가 뜬 데스크톱까지
@@ -139,12 +139,15 @@ MediaPlayer 가 CPU 로 색 변환이나 확대·축소를 하지 않습니다. 
 WebPositive에서 YouTube를 포함한 HTML5 비디오가 재생되고, H.264는 GMA500의
 비디오 디코더에서 디코딩됩니다. YouTube 360p의 프레임당 CPU는 소프트웨어 17.1 ms
 대신 5.8 ms입니다. ISO에는 pkgman.rainygirl.com의 `x86_gcc2-webpositive`
-저장소에서 받은 패키지 네 개가 들어갑니다. `haikuwebkit_x86` 1.9.19-22
+저장소에서 받은 패키지 네 개가 들어갑니다. `haikuwebkit_x86` 1.9.19-30
 (HaikuWebKit 1.9.19는 미디어 엔진을 등록하지 않아 `<video>`가 아예 재생되지
 않았습니다), Media Kit 디코더 `msvdx_media_x86`, Intel 펌웨어 `msvdx_firmware`,
 그리고 이들을 묶는 `webpositive_hwvideo`입니다. 소스와 노트:
 [haiku-webpositive-msvdx](https://github.com/rainygirl/renkuos-webpositive-msvdx).
 WebPositive 환경변수 `MSVDX_MEDIA=0`은 소프트웨어 디코딩을 강제합니다.
+2026.12.26부터 네 패키지는 RENKU 빌드입니다(`haikuwebkit_x86` 1.9.19-30,
+`msvdx_media_x86` 1.0.0-4, `msvdx_firmware` 0.30-2, `webpositive_hwvideo`
+1.0.0-2). 저장소에 있는 것과 같은 파일입니다.
 
 ## CA 인증서
 
