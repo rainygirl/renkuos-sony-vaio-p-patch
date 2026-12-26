@@ -290,17 +290,18 @@ log "Fetching packages the image injects as plain files"
 # (package_repo list -v on its repo file) and update both lists.
 # The rest are WebPositive's HTML5 video with H.264 on the GMA500
 # (github.com/rainygirl/renkuos-webpositive-msvdx), from pkgman.rainygirl.com's
-# x86_gcc2-webpositive repository; those are ours, so they are pinned by hash.
+# x86_gcc2-webpositive repository; those are ours (vendor RENKU), so they are
+# pinned by hash.
 EXTRA_PACKAGES_DIR="$WORK_DIR/vaio-p-packages"
 HAIKUPORTS_URL="https://eu.hpkg.haiku-os.org/haikuports/master/x86_gcc2/current/packages"
 VIDEO_URL="https://pkgman.rainygirl.com/x86_gcc2-webpositive/packages"
 EXTRA_PACKAGES=(
 	"$HAIKUPORTS_URL vim_x86-9.1.1618-1-x86_gcc2.hpkg"
 	"$HAIKUPORTS_URL ca_root_certificates-2026_10_20-1-any.hpkg cc29990aa003be971eefbc44a3c64096d4edad71ae6928a85c6876265ba3061c"
-	"$VIDEO_URL haikuwebkit_x86-1.9.19-22-x86_gcc2.hpkg d539311952e81e2c993c8bc62ecac133f573dd42cdcc5a2fbe09577e9e223eab"
-	"$VIDEO_URL msvdx_media_x86-1.0.0-1-x86_gcc2.hpkg ef8a52c4c47cfc7c8a0ab0c461e4fc186bc09e9f8a915440161c76a32d64fc2f"
-	"$VIDEO_URL msvdx_firmware-0.30-1-any.hpkg 72544ce1fc6a4abb9b09ccde6e3f8c708857c1a6bb947994ac23832812bcb6b6"
-	"$VIDEO_URL webpositive_hwvideo-1.0.0-1-x86_gcc2.hpkg 59c5af99b2eed3e8511d330e34ef21b0d1e23d1b9a577dae7b8cb4158b8685b9"
+	"$VIDEO_URL haikuwebkit_x86-1.9.19-30-x86_gcc2.hpkg 4def17a893ef671669392913e61d7ca7c9b7385232f7965adbb04b7055ab05bc"
+	"$VIDEO_URL msvdx_media_x86-1.0.0-4-x86_gcc2.hpkg 58fea6080d85113fdc280d9300fcbaa1d5b40dbbf1364c92580d30529f8b564b"
+	"$VIDEO_URL msvdx_firmware-0.30-2-any.hpkg 9f710fd54eacd4aff55fed74788f44f93d125cba980d41ccab9872e942c80a23"
+	"$VIDEO_URL webpositive_hwvideo-1.0.0-2-x86_gcc2.hpkg 74a6221ae1f3b1ce3b9b3dbc5be2cb8472e80bb5636f2be19626404a8100fcd4"
 )
 mkdir -p "$EXTRA_PACKAGES_DIR"
 for entry in "${EXTRA_PACKAGES[@]}"; do

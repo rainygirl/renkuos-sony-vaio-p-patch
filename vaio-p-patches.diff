@@ -81,7 +81,7 @@ index 17d756d729..78d8e6f302 100644
  		case x86_64 :
  			# Kernel lives in the top 2GB of the address space, use kernel code
 diff --git a/build/jam/DefaultBuildProfiles b/build/jam/DefaultBuildProfiles
-index 4f72513550..b16a212b8b 100644
+index 4f72513550..d09c13635b 100644
 --- a/build/jam/DefaultBuildProfiles
 +++ b/build/jam/DefaultBuildProfiles
 @@ -150,6 +150,11 @@ rule DefineDefaultBuildProfiles
@@ -150,7 +150,7 @@ index 4f72513550..b16a212b8b 100644
  				;
  			AddHaikuImageSourcePackages
  				nano
-@@ -233,6 +275,96 @@ rule DefineDefaultBuildProfiles
+@@ -233,6 +275,97 @@ rule DefineDefaultBuildProfiles
  
  			AddOptionalHaikuImagePackages Development Git ;
  
@@ -177,22 +177,23 @@ index 4f72513550..b16a212b8b 100644
 +			# (haiku-webpositive-msvdx; pkgman.rainygirl.com's
 +			# x86_gcc2-webpositive repository, fetched by build-vaio-p-iso.sh).
 +			# HaikuWebKit 1.9.19 never registers its media engine, so without
-+			# this no <video> plays at all. haikuwebkit_x86 1.9.19-22 is the
++			# this no <video> plays at all. haikuwebkit_x86 1.9.19-30 is the
 +			# same 1.9.19 the repository's -2 is, with that fixed;
 +			# msvdx_media_x86 is the Media Kit decoder add-on, whose
-+			# post-install script runs in first-boot processing.
++			# post-install script runs in first-boot processing. All four are the
++			# RENKU builds (vendor RENKU) that repository publishes.
 +			#
 +			# These go through AddPackageFilesToHaikuImage, not
 +			# AddFilesToHaikuImage like vim_x86 above: that puts them on the
 +			# system package list the image build resolves dependencies
 +			# against, so WebPositive's lib:libwebkitlegacy_x86 is met by
-+			# -22 and the repository's -2 is not added beside it, and the
++			# -30 and the repository's -2 is not added beside it, and the
 +			# add-on's FFmpeg libraries are pulled in from the repository.
 +			local vaioPVideoPackages =
-+				haikuwebkit_x86-1.9.19-22-x86_gcc2.hpkg
-+				msvdx_media_x86-1.0.0-1-x86_gcc2.hpkg
-+				msvdx_firmware-0.30-1-any.hpkg
-+				webpositive_hwvideo-1.0.0-1-x86_gcc2.hpkg ;
++				haikuwebkit_x86-1.9.19-30-x86_gcc2.hpkg
++				msvdx_media_x86-1.0.0-4-x86_gcc2.hpkg
++				msvdx_firmware-0.30-2-any.hpkg
++				webpositive_hwvideo-1.0.0-2-x86_gcc2.hpkg ;
 +			SEARCH on $(vaioPVideoPackages)
 +				= [ FDirName $(HAIKU_TOP) .. vaio-p-packages ] ;
 +
